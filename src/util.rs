@@ -1,6 +1,6 @@
 //! Small formatting helpers shared by the views.
 
-use jiff::civil::Date;
+use jiff::civil::{Date, Time};
 use jiff::{Timestamp, ZonedDateTime};
 
 use crate::i18n::Locale;
@@ -132,6 +132,156 @@ fn zone() -> jiff::tz::TimeZone {
         return clock.zone;
     }
     jiff::tz::TimeZone::system()
+}
+
+pub(crate) fn schedule_time(date: Option<Date>, time: Option<Time>) -> Option<i64> {
+    let local = date?.to_datetime(time?);
+    Some(
+        zone()
+            .to_ambiguous_timestamp(local)
+            .unambiguous()
+            .ok()?
+            .as_second(),
+    )
+}
+
+/// Finds the next occurrence on the original cadence, skipping missed slots.
+pub(crate) fn next_schedule_repeat(
+    repeat: crate::model::ScheduleRepeat,
+    anchor: i64,
+    after: i64,
+) -> Option<i64> {
+    use crate::model::RepeatUnit;
+
+    let count = i64::from(repeat.every.get());
+    let after = after.max(anchor);
+    let (step, calendar_months) = match repeat.unit {
+        RepeatUnit::Minutes | RepeatUnit::Hours => {
+            let period = count
+                * if repeat.unit == RepeatUnit::Minutes {
+                    60
+                } else {
+                    3600
+                };
+            let offset = (after.checked_sub(anchor)? / period + 1).checked_mul(period)?;
+            return Some(
+                Timestamp::from_second(anchor.checked_add(offset)?)
+                    .ok()?
+                    .as_second(),
+            );
+        }
+        RepeatUnit::Days => (count, false),
+        RepeatUnit::Weeks => (count * 7, false),
+        RepeatUnit::Months => (count, true),
+    };
+    let anchor = zoned(anchor)?;
+    let date = anchor.date();
+    let later = zoned(after)?.date();
+    let elapsed = if calendar_months {
+        (i64::from(later.year()) - i64::from(date.year())) * 12 + i64::from(later.month())
+            - i64::from(date.month())
+    } else {
+        i64::from(date.until(later).ok()?.get_days())
+    };
+    let index = (elapsed / step).max(0);
+    let at = |index: i64| {
+        let delta = index.checked_mul(step)?;
+        let span = if calendar_months {
+            jiff::Span::new().try_months(delta)
+        } else {
+            jiff::Span::new().try_days(delta)
+        }
+        .ok()?;
+        let date = date.checked_add(span).ok()?;
+        Some(
+            anchor
+                .time_zone()
+                .to_ambiguous_timestamp(date.to_datetime(anchor.time()))
+                .compatible()
+                .ok()?
+                .as_second(),
+        )
+    };
+    if let Some(candidate) = at(index)
+        && candidate > after
+    {
+        return Some(candidate);
+    }
+    at(index + 1).filter(|candidate| *candidate > after)
+}
+
+pub(crate) fn schedule_stamp(at: i64, day_first: bool) -> String {
+    zoned(at)
+        .map(|when| {
+            when.strftime(if day_first {
+                "%d/%m/%Y %H:%M"
+            } else {
+                "%Y-%m-%d %H:%M"
+            })
+            .to_string()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+#[test]
+fn scheduled_texts_use_local_time_and_refuse_ambiguous_dates() {
+    let date = |year, month, day| Date::new(year, month, day).unwrap();
+    let time = |hour, minute| Time::new(hour, minute, 0, 0).unwrap();
+    let _clock = fixed_clock::set(fixed_clock::Clock {
+        now: 0,
+        zone: jiff::tz::TimeZone::get("America/New_York").unwrap(),
+        twelve_hour: false,
+    });
+    let at = schedule_time(Some(date(2026, 11, 4)), Some(time(9, 30))).unwrap();
+    assert_eq!(schedule_stamp(at, true), "04/11/2026 09:30");
+    let utc: Timestamp = "2026-11-04T14:30:00Z".parse().unwrap();
+    assert_eq!(at, utc.as_second());
+    assert!(schedule_time(Some(date(2026, 11, 1)), Some(time(1, 30))).is_none());
+    assert!(schedule_time(Some(date(2026, 3, 8)), Some(time(2, 30))).is_none());
+    assert!(schedule_time(None, Some(time(9, 30))).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn scheduled_repeats_keep_the_original_month_day_and_local_hour() {
+    use crate::model::{RepeatUnit, ScheduleRepeat};
+    let _clock = fixed_clock::set(fixed_clock::Clock {
+        now: 0,
+        zone: jiff::tz::TimeZone::get("America/New_York").unwrap(),
+        twelve_hour: false,
+    });
+    let at = |month, day| {
+        schedule_time(
+            Some(Date::new(2026, month, day).unwrap()),
+            Some(Time::new(9, 30, 0, 0).unwrap()),
+        )
+        .unwrap()
+    };
+    let rule = |unit| ScheduleRepeat {
+        every: std::num::NonZeroU32::MIN,
+        unit,
+    };
+    let jan = at(1, 31);
+    let monthly = rule(RepeatUnit::Months);
+    assert_eq!(next_schedule_repeat(monthly, jan, jan), Some(at(2, 28)));
+    assert_eq!(
+        next_schedule_repeat(monthly, jan, at(2, 28)),
+        Some(at(3, 31))
+    );
+    let before_dst = at(3, 7);
+    assert_eq!(
+        next_schedule_repeat(rule(RepeatUnit::Days), before_dst, before_dst),
+        Some(at(3, 8))
+    );
+    assert_eq!(
+        next_schedule_repeat(rule(RepeatUnit::Weeks), before_dst, before_dst),
+        Some(at(3, 14))
+    );
+    assert_eq!(
+        next_schedule_repeat(rule(RepeatUnit::Hours), before_dst, before_dst + 3601),
+        Some(before_dst + 7200)
+    );
 }
 
 /// Converts a Unix timestamp to local time.

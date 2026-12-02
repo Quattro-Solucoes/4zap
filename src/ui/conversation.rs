@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use egui::{
-    Align, Align2, Color32, CornerRadius, Frame, Key, KeyboardShortcut, Layout, Margin, Modifiers,
-    Rect, Sense, Stroke, Vec2, pos2, vec2,
+    Align, Align2, Color32, CornerRadius, FontId, Frame, Key, KeyboardShortcut, Layout, Margin,
+    Modifiers, Rect, Sense, Stroke, Vec2, pos2, vec2,
 };
 
 use crate::animation;
@@ -426,6 +426,37 @@ fn glass(palette: &Palette, rect: Rect, radius: f32) -> egui::Shape {
     ])
 }
 
+fn header_name(
+    app: &App,
+    ui: &mut egui::Ui,
+    chat: &Chat,
+    title: &str,
+    font: FontId,
+) -> (Rect, Option<Rect>) {
+    use super::labels::{BADGE_GAP, BADGE_HEIGHT, chat_badge};
+
+    let color = app.palette.text;
+    let width = ui.available_width().max(1.0);
+    let Some(badge) = chat_badge(app, ui, chat, (width * 0.5).min(156.0)) else {
+        return (widgets::rich_text(ui, title, font, color).rect, None);
+    };
+    let title = widgets::line(ui, title, font, color, width - badge.width - BADGE_GAP, 1);
+    let size = title.size();
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(size.x + BADGE_GAP + badge.width, size.y.max(BADGE_HEIGHT)),
+        Sense::hover(),
+    );
+    let badge_rect = ui.is_rect_visible(rect).then(|| {
+        title.paint(ui, pos2(rect.left(), rect.center().y - size.y / 2.0), color);
+        badge.paint(
+            ui,
+            &app.palette,
+            pos2(rect.left() + size.x + BADGE_GAP, rect.center().y),
+        )
+    });
+    (rect, badge_rect)
+}
+
 fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
     let palette = app.palette;
     let title = app.chat_title(chat);
@@ -499,6 +530,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                 let name_pill = ui.painter().add(egui::Shape::Noop);
                 let mut text = Rect::NOTHING;
                 let mut avatar = Rect::NOTHING;
+                let mut badge_rect = None;
                 // Treat the avatar, name, and subtitle as one info button.
                 let block = ui
                     .scope(|ui| {
@@ -548,8 +580,10 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                             vec2(width, 40.0),
                                             Layout::left_to_right(Align::Center),
                                             |ui| {
-                                                text = widgets::rich_text(
+                                                (text, badge_rect) = header_name(
+                                                    app,
                                                     ui,
+                                                    chat,
                                                     &title,
                                                     // Lighter on glass, as Apple's.
                                                     if palette.vibrant() {
@@ -557,9 +591,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                                     } else {
                                                         theme::semibold(17.0)
                                                     },
-                                                    palette.text,
-                                                )
-                                                .rect;
+                                                );
                                             },
                                         );
                                     } else {
@@ -576,17 +608,17 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                                             ),
                                             Layout::top_down(Align::Min),
                                             |ui| {
-                                                text = widgets::rich_text(
+                                                (text, badge_rect) = header_name(
+                                                    app,
                                                     ui,
+                                                    chat,
                                                     &title,
                                                     theme::semibold(if palette.vibrant() {
                                                         14.0
                                                     } else {
                                                         15.0
                                                     }),
-                                                    palette.text,
-                                                )
-                                                .rect;
+                                                );
                                                 ui.with_layout(
                                                     Layout::bottom_up(Align::Min),
                                                     |ui| {
@@ -643,6 +675,9 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                     .on_hover_cursor(egui::CursorIcon::PointingHand);
                 if block.clicked() {
                     app.actions.push(Action::OpenInfo(chat.id.clone()));
+                }
+                if let Some(rect) = badge_rect {
+                    super::labels::chat_badge_tooltip(app, ui, chat, rect);
                 }
                 // The item and the width that has to hold it are measured from
                 // the same localized label: a translation wider than the

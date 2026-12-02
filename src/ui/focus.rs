@@ -38,6 +38,8 @@ pub enum Stop {
     Chats,
     Calls,
     Starred,
+    Labels,
+    Scheduled,
     Archived,
     Locked,
     Settings,
@@ -58,6 +60,7 @@ pub enum Stop {
     /// One chip in the label row, by its position among the labels.
     Label(u8),
     ManageLabels,
+    ViewAllLabels,
 }
 
 #[derive(Clone, Copy, Debug)]

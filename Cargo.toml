@@ -51,6 +51,7 @@ eframe = { version = "0.37.0", default-features = false, features = ["accesskit"
 # egui never draws a colour emoji of its own under fastframe-emoji's.
 egui = { version = "0.37.0", features = ["monochrome_emoji_fonts"] }
 egui_extras = { version = "0.37.0", features = ["file", "image", "svg", "webp", "gif"] }
+shadcn-egui = "=0.8.0"
 # Reads the colour emoji font's bitmaps for the demo tour's GIF fixtures. Keep
 # skrifa aligned with epaint to avoid compiling two versions.
 skrifa = "0.44"

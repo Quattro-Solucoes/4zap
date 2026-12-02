@@ -22,6 +22,7 @@ pub use encryption::{archive_key_identity, copy_archive_key, forget_archive_key}
 mod favorites;
 pub use favorites::Favorite;
 mod labels;
+mod schedule;
 pub use labels::{DEFAULT_COLOR, LABEL_LIMIT, NAME_LIMIT};
 mod pins;
 pub use pins::{Pinned, Pinner};
@@ -590,6 +591,7 @@ impl Archive {
         connection.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         connection.execute_batch(SCHEMA)?;
         connection.execute_batch(labels::SCHEMA)?;
+        connection.execute_batch(schedule::SCHEMA)?;
         connection.execute_batch(polls::SCHEMA)?;
         connection.execute_batch(drafts::SCHEMA)?;
         connection.execute_batch(stickers::SCHEMA)?;
@@ -1398,6 +1400,10 @@ impl Archive {
         )?;
         transaction.execute(
             "INSERT OR IGNORE INTO local_chat_labels (chat, label) SELECT ?2, label FROM local_chat_labels WHERE chat = ?1",
+            params![lid_chat, phone_chat],
+        )?;
+        transaction.execute(
+            "UPDATE scheduled_texts SET chat = ?2 WHERE chat = ?1",
             params![lid_chat, phone_chat],
         )?;
         transaction.execute(
@@ -3068,9 +3074,13 @@ impl Archive {
 
     /// Clears all archived data during unlinking.
     pub fn clear(&self) -> Result<()> {
+        let batch = Batch::begin(&self.connection)?;
+        batch.execute("DELETE FROM scheduled_repeats", [])?;
+        batch.execute("DELETE FROM scheduled_texts", [])?;
         self.connection.execute_batch(
             "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",
-        )
+        )?;
+        batch.commit()
     }
 }
 

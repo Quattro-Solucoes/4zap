@@ -6,7 +6,7 @@
 
 use std::borrow::Cow;
 
-use egui::{Color32, CornerRadius, Rect, Sense, Stroke, pos2, vec2};
+use egui::{Color32, CornerRadius, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use crate::app::App;
 use crate::i18n::{Locale, gettext, ngettext, pgettext};
@@ -23,6 +23,8 @@ pub const PRESET_COLORS: [&str; 10] = [
 ];
 
 const ROW_HEIGHT: f32 = 34.0;
+const CHIP_SPACING: f32 = 4.0;
+const MANAGE_ICON: f32 = 15.0;
 
 /// Stable label-chip id used by interaction tests.
 pub fn chip_id(label: &str) -> egui::Id {
@@ -99,53 +101,95 @@ pub fn chip_row(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         return;
     }
     ui.add_space(2.0);
-    let row = widgets::chip_scroll_row(ui, "label-chips", |ui| {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing = vec2(4.0, 6.0);
-            label_chips(app, ui, palette);
-            ui.add_space(4.0);
-        });
-    });
-    let hidden = row.content_size.x - row.state.clamped_offset().x - row.inner_rect.width();
-    if hidden > 0.5 {
-        widgets::fade_right(ui, row.inner_rect, super::chats::CHIP_FADE, palette.panel);
-    }
-    ui.ctx()
-        .data_mut(|data| data.insert_temp(chip_row_id(), row.inner_rect));
-}
-
-fn label_chips(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
-    let active = active_label(app);
-    let rows: Vec<(String, String, usize, Color32)> = app
+    let rows: Vec<_> = app
         .labels
         .iter()
-        .map(|label| {
-            (
-                label.id.clone(),
-                label.name.clone(),
-                app.label_unread(&label.id),
-                color_of(palette, &label.color_hex),
-            )
-        })
+        .map(|label| (label, app.label_unread(&label.id)))
         .collect();
-    let mut pick: Option<Option<String>> = None;
-    for (index, (id, name, count, color)) in rows.into_iter().enumerate() {
-        let selected = active.as_deref() == Some(id.as_str());
-        let chip = widgets::dotted_chip(ui, palette, Some(color), &name, count, selected)
+    let active = active_label(app);
+    let width = ui.available_width();
+    let chip_width: f32 = rows
+        .iter()
+        .map(|(label, count)| {
+            widgets::dotted_chip_width(ui, true, &label.name, *count) + CHIP_SPACING
+        })
+        .sum();
+    let show_all = chip_width > width;
+    let all = match app.locale {
+        Locale::PortugueseBrazil | Locale::PortuguesePortugal => "Ver todas".into(),
+        locale => gettext(locale, "View all"),
+    };
+    let button_width = if show_all {
+        widgets::dotted_chip_width(ui, false, &all, 0) + CHIP_SPACING
+    } else {
+        0.0
+    };
+    let action = ui
+        .horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = CHIP_SPACING;
+            let action = ui
+                .allocate_ui_with_layout(
+                    vec2((width - button_width).max(0.0), widgets::FILTER_CHIP_HEIGHT),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        let row = widgets::chip_scroll_row(ui, "label-chips", |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(CHIP_SPACING, 6.0);
+                                label_chips(ui, palette, app.locale, &rows, active.as_deref())
+                            })
+                            .inner
+                        });
+                        let hidden = row.content_size.x
+                            - row.state.clamped_offset().x
+                            - row.inner_rect.width();
+                        if hidden > 0.5 {
+                            widgets::fade_right(
+                                ui,
+                                row.inner_rect,
+                                super::chats::CHIP_FADE,
+                                palette.panel,
+                            );
+                        }
+                        ui.ctx()
+                            .data_mut(|data| data.insert_temp(chip_row_id(), row.inner_rect));
+                        row.inner
+                    },
+                )
+                .inner;
+            if show_all {
+                return all_labels_menu(ui, palette, &all, &rows, active.as_deref()).or(action);
+            }
+            action
+        })
+        .inner;
+    app.actions.extend(action);
+}
+
+fn label_chips(
+    ui: &mut Ui,
+    palette: &Palette,
+    locale: Locale,
+    rows: &[(&Label, usize)],
+    active: Option<&str>,
+) -> Option<Action> {
+    let mut action = None;
+    for (index, (label, count)) in rows.iter().enumerate() {
+        let selected = active == Some(label.id.as_str());
+        let color = color_of(palette, &label.color_hex);
+        let chip = widgets::dotted_chip(ui, palette, Some(color), &label.name, *count, selected)
             .tab_stop(Stop::Label(u8::try_from(index).unwrap_or(u8::MAX)));
         ui.ctx()
-            .data_mut(|data| data.insert_temp(chip_id(&id), chip.rect));
+            .data_mut(|data| data.insert_temp(chip_id(&label.id), chip.rect));
         if chip.clicked() {
             // A second click on the active chip returns to every chat, the
             // way the other chips behave.
-            pick = Some((!selected).then_some(id));
+            action = Some(Action::SelectLabel((!selected).then(|| label.id.clone())));
         }
     }
-    let locale = app.locale;
     if theme::icon_button(
         ui,
         Icon::Plus,
-        15.0,
+        MANAGE_ICON,
         palette.secondary,
         palette.text,
         &gettext(locale, "Manage labels"),
@@ -153,11 +197,46 @@ fn label_chips(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
     .tab_stop(Stop::ManageLabels)
     .clicked()
     {
-        app.actions.push(Action::ShowDialog(Dialog::Labels));
+        action = Some(Action::ShowDialog(Dialog::Labels));
     }
-    if let Some(label) = pick {
-        app.actions.push(Action::SelectLabel(label));
-    }
+    action
+}
+
+fn all_labels_menu(
+    ui: &mut Ui,
+    palette: &Palette,
+    title: &str,
+    rows: &[(&Label, usize)],
+    active: Option<&str>,
+) -> Option<Action> {
+    let button =
+        widgets::dotted_chip(ui, palette, None, title, 0, false).tab_stop(Stop::ViewAllLabels);
+    let names: Vec<_> = rows.iter().map(|(label, _)| label.name.as_str()).collect();
+    let screen = ui.ctx().content_rect();
+    let width = widgets::menu_width(ui, &names, true)
+        .clamp(145.0, 320.0)
+        .min(screen.width());
+    let room = (button.rect.top() - screen.top()).max(screen.bottom() - button.rect.bottom());
+    let height = (room - 16.0).clamp(28.0, 280.0);
+    let mut action = None;
+    egui::Popup::menu(&button)
+        .frame(widgets::menu_frame(palette))
+        .width(width)
+        .show(|ui| {
+            egui::ScrollArea::vertical()
+                .max_height(height)
+                .show(ui, |ui| {
+                    for (label, _) in rows {
+                        let selected = active == Some(label.id.as_str());
+                        let icon = if selected { Icon::Check } else { Icon::Tag };
+                        if widgets::menu_item(ui, palette, Some(icon), &label.name) {
+                            action =
+                                Some(Action::SelectLabel((!selected).then(|| label.id.clone())));
+                        }
+                    }
+                });
+        });
+    action
 }
 
 /// The labels a chat wears, as a submenu of the chat's context menu.
@@ -212,6 +291,108 @@ pub fn chat_menu(app: &mut App, ui: &mut egui::Ui, chat: &Chat, palette: &Palett
             }
         },
     );
+}
+
+pub(super) const BADGE_GAP: f32 = 6.0;
+pub(super) const BADGE_HEIGHT: f32 = 17.0;
+const BADGE_LEFT_INSET: f32 = 15.0;
+const BADGE_RIGHT_INSET: f32 = 6.0;
+
+/// The first label and an overflow count, measured before the chat name.
+pub(super) struct ChatBadge {
+    pub width: f32,
+    dot: Color32,
+    name: Option<widgets::Line>,
+    count: Option<std::sync::Arc<egui::Galley>>,
+}
+
+pub(super) fn chat_badge(
+    app: &App,
+    ui: &egui::Ui,
+    chat: &Chat,
+    max_width: f32,
+) -> Option<ChatBadge> {
+    const MIN_WIDTH: f32 = 16.0;
+    const GAP: f32 = 5.0;
+    if max_width < MIN_WIDTH {
+        return None;
+    }
+    let mut labels = chat.labels.iter().filter_map(|id| app.label(id));
+    let first = labels.next()?;
+    let others = labels.count();
+    let palette = &app.palette;
+    let font = theme::medium(11.0);
+    let count = (others > 0)
+        .then(|| {
+            ui.painter()
+                .layout_no_wrap(format!("+{others}"), font.clone(), palette.text)
+        })
+        .filter(|count| count.size().x + MIN_WIDTH + GAP <= max_width);
+    let count_width = count.as_ref().map_or(0.0, |count| count.size().x + GAP);
+    let name_width = max_width - BADGE_LEFT_INSET - BADGE_RIGHT_INSET - count_width;
+    let name = (name_width >= 12.0)
+        .then(|| widgets::line(ui, &first.name, font, palette.text, name_width, 1));
+    let width = name.as_ref().map_or(MIN_WIDTH, |name| {
+        BADGE_LEFT_INSET + name.size().x + BADGE_RIGHT_INSET
+    }) + count_width;
+    Some(ChatBadge {
+        width,
+        dot: color_of(palette, &first.color_hex),
+        name,
+        count,
+    })
+}
+
+impl ChatBadge {
+    pub fn paint(self, ui: &Ui, palette: &Palette, left_center: egui::Pos2) -> Rect {
+        let rect = Rect::from_min_size(
+            left_center - vec2(0.0, BADGE_HEIGHT / 2.0),
+            vec2(self.width, BADGE_HEIGHT),
+        );
+        ui.painter().rect_filled(rect, 8.0, palette.surface_active);
+        ui.painter().rect_stroke(
+            rect,
+            8.0,
+            Stroke::new(1.0, palette.dim.gamma_multiply(0.35)),
+            egui::StrokeKind::Inside,
+        );
+        ui.painter()
+            .circle_filled(rect.left_center() + vec2(8.0, 0.0), 3.0, self.dot);
+        if let Some(name) = self.name {
+            name.paint(
+                ui,
+                pos2(
+                    rect.left() + BADGE_LEFT_INSET,
+                    rect.center().y - name.size().y / 2.0,
+                ),
+                palette.text,
+            );
+        }
+        if let Some(count) = self.count {
+            let pos = pos2(
+                rect.right() - BADGE_RIGHT_INSET - count.size().x,
+                rect.center().y - count.size().y / 2.0,
+            );
+            ui.painter().galley(pos, count, palette.text);
+        }
+        rect
+    }
+}
+
+/// Register the tooltip after the enclosing click target so both can be hit.
+pub(super) fn chat_badge_tooltip(app: &App, ui: &Ui, chat: &Chat, rect: Rect) {
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with(("chat-label-badge", &chat.id)),
+        Sense::hover(),
+    );
+    if response.hovered() {
+        let names = chat
+            .labels
+            .iter()
+            .filter_map(|id| app.label(id).map(|label| label.name.as_str()));
+        response.on_hover_text(names.collect::<Vec<_>>().join("\n"));
+    }
 }
 
 /// The manager: create, rename, recolour and delete labels.
@@ -541,9 +722,13 @@ mod tests {
     }
 
     /// Draws the label chips once, so their rects are recorded.
-    fn draw(app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>) {
+    fn draw(
+        app: &mut App,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+    ) -> Vec<egui::epaint::ClippedShape> {
         let input = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(420.0, 240.0))),
+            screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(420.0, 420.0))),
             events,
             ..Default::default()
         };
@@ -552,6 +737,7 @@ mod tests {
             chip_row(app, ui, &palette);
         });
         output.textures_delta.clear();
+        output.shapes
     }
 
     fn click(pos: egui::Pos2) -> Vec<egui::Event> {
@@ -621,6 +807,91 @@ mod tests {
             drawn(&ctx, chip_id("label-1")),
             "each label gets its own chip"
         );
+    }
+
+    #[test]
+    fn view_all_filters_by_a_label_outside_the_chip_viewport() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) =
+            App::headless(AppDirs::under(directory.path()), Settings::default());
+        app.locale = Locale::PortugueseBrazil;
+        app.labels = vec![label("work", "Work")];
+        let ctx = egui::Context::default();
+        app.attach(&ctx);
+        draw(&mut app, &ctx, Vec::new());
+        assert!(super::super::focus::control(&ctx, Stop::ViewAllLabels).is_none());
+        app.labels = (0..8)
+            .map(|index| label(&index.to_string(), &format!("Project {index}")))
+            .collect();
+        draw(&mut app, &ctx, Vec::new());
+        let button = super::super::focus::control(&ctx, Stop::ViewAllLabels).unwrap();
+        let button = ctx.read_response(button).unwrap();
+        let (viewport, last) = ctx.data(|data| {
+            (
+                data.get_temp::<Rect>(chip_row_id()).unwrap(),
+                data.get_temp::<Rect>(chip_id("7")).unwrap(),
+            )
+        });
+        assert!(last.left() > viewport.right());
+        assert!(button.rect.left() >= viewport.right());
+        assert!((button.rect.center().y - last.center().y).abs() < 0.5);
+        draw(&mut app, &ctx, click(button.rect.center()));
+        let shapes = draw(&mut app, &ctx, Vec::new());
+        let last_choice = shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text)
+                    if text.galley.text() == "Project 7" && shape.clip_rect.contains(text.pos) =>
+                {
+                    Some(text.pos + text.galley.size() / 2.0)
+                }
+                _ => None,
+            })
+            .expect("the popup shows the last label");
+        draw(&mut app, &ctx, vec![egui::Event::PointerMoved(last_choice)]);
+        for pressed in [true, false] {
+            draw(
+                &mut app,
+                &ctx,
+                vec![egui::Event::PointerButton {
+                    pos: last_choice,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+        assert!(app.actions.contains(&Action::SelectLabel(Some("7".into()))));
+    }
+
+    #[test]
+    fn a_chat_badge_reserves_room_only_for_assigned_labels_that_exist() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _events) =
+            App::headless(AppDirs::under(directory.path()), Settings::default());
+        app.labels = vec![label("work", "Work"), label("home", "Home")];
+        let mut chat = Chat::new("1@s.whatsapp.net".into(), "Ada".into());
+        chat.labels = vec!["deleted".into()];
+        let ctx = egui::Context::default();
+        let width = |app: &App, chat: &Chat, available| {
+            let mut width = 0.0;
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                width = chat_badge(app, ui, chat, available).map_or(0.0, |badge| badge.width);
+            });
+            output.textures_delta.clear();
+            width
+        };
+        assert_eq!(width(&app, &chat, 100.0), 0.0);
+        chat.labels.push("work".into());
+        let single = width(&app, &chat, 100.0);
+        assert!(single > 0.0);
+        chat.labels.push("home".into());
+        let multiple = width(&app, &chat, 100.0);
+        assert!(multiple > single && multiple <= 100.0);
+        let compact = width(&app, &chat, 20.0);
+        assert!(compact > 0.0 && compact <= 20.0);
+        app.labels.clear();
+        assert_eq!(width(&app, &chat, 100.0), 0.0);
     }
 
     #[test]

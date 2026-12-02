@@ -1942,7 +1942,7 @@ fn labels_sample(app: &mut App) {
         label("label-follow-up", "Follow up", "#f97316", 3),
     ];
     let worn: [(usize, &[&str]); 5] = [
-        (0, &["label-work", "label-follow-up"]),
+        (0, &["label-work", "label-family", "label-follow-up"]),
         (1, &["label-work"]),
         (2, &["label-follow-up"]),
         (4, &["label-family"]),
@@ -3891,6 +3891,15 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             }
             "archived" => app.show_archived = true,
             "labels" | "label-chips" => labels_sample(app),
+            "labels-overflow" => {
+                labels_sample(app);
+                app.labels.extend((4..=16).map(|index| crate::model::Label {
+                    id: format!("label-{index}"),
+                    name: format!("Project {index}"),
+                    color_hex: "#64748b".into(),
+                    created_at: index,
+                }));
+            }
             "label-filter" => {
                 labels_sample(app);
                 app.label_filter = Some("label-work".into());
@@ -3898,6 +3907,36 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
             "labels-dialog" => {
                 labels_sample(app);
                 app.dialog = Some(Dialog::Labels);
+            }
+            "scheduled" => {
+                use crate::model::{ScheduleStatus, ScheduledText};
+                app.page = Page::Scheduled;
+                app.schedule_draft.recipients = vec![SAMPLES[0].id.into(), SAMPLES[1].id.into()];
+                app.schedule_draft.repeat = Some(crate::model::ScheduleRepeat {
+                    every: std::num::NonZeroU32::new(2).unwrap(),
+                    unit: crate::model::RepeatUnit::Weeks,
+                });
+                app.scheduled_texts = vec![
+                    ScheduledText {
+                        id: 1,
+                        chat: SAMPLES[0].id.into(),
+                        text: "Hi! Are we still on for tomorrow?".into(),
+                        at: crate::util::now() + 3600,
+                        status: ScheduleStatus::Pending,
+                        repeat: Some(crate::model::ScheduleRepeat {
+                            every: std::num::NonZeroU32::MIN,
+                            unit: crate::model::RepeatUnit::Weeks,
+                        }),
+                    },
+                    ScheduledText {
+                        id: 2,
+                        chat: SAMPLES[1].id.into(),
+                        text: "Here’s a reminder about the workshop.".into(),
+                        at: crate::util::now() - 3600,
+                        status: ScheduleStatus::Sent,
+                        repeat: None,
+                    },
+                ];
             }
             "chat-search" => chat_search_sample(app, "engine"),
             // Right-to-left previews with emoji.
@@ -9640,6 +9679,7 @@ mod tests {
             render(&mut app, &ctx);
         }
         for page in [
+            "scheduled",
             "export-chat",
             "export-chat,light",
             "export-chat-progress",
@@ -23888,6 +23928,8 @@ mod tests {
                 Stop::Chats,
                 Stop::Calls,
                 Stop::Starred,
+                Stop::Labels,
+                Stop::Scheduled,
                 Stop::Archived,
                 Stop::Locked,
                 Stop::Settings,
@@ -24005,6 +24047,8 @@ mod tests {
                         Stop::Chats,
                         Stop::Calls,
                         Stop::Starred,
+                        Stop::Labels,
+                        Stop::Scheduled,
                         Stop::Archived,
                         Stop::Locked,
                         Stop::Settings,
@@ -26878,23 +26922,17 @@ mod rail_tests {
                 .map(|destination| destination_rect(&ctx, destination));
             let starred = destination_rect(&ctx, Destination::Starred);
             let shown_starred = starred;
+            let shown_labels = destination_rect(&ctx, Destination::Labels);
             let settings = destination_rect(&ctx, Destination::Settings);
             let shown_settings = settings;
             let me = stop_rect(&ctx, Stop::Profile).expect("our avatar is drawn");
-            for rect in top.iter().chain([&starred, &settings, &me]) {
+            for rect in top.iter().chain([&starred, &shown_labels, &settings, &me]) {
                 assert!(rail.contains_rect(*rect), "{macos}: {rect:?} in {rail:?}");
             }
             assert!(top[0].bottom() <= top[1].top());
-            // Starred heads the bottom group, a plate and a gap above
-            // Archived, or Settings when nothing is archived or locked.
-            let below = if Destination::Archived.offered(&app) {
-                destination_rect(&ctx, Destination::Archived)
-            } else {
-                settings
-            };
             assert!(
-                (below.top() - starred.bottom() - 8.0).abs() < 0.5,
-                "{macos}: Starred directly above the next bottom button: {starred:?} {below:?}"
+                (shown_labels.top() - starred.bottom() - 8.0).abs() < 0.5,
+                "{macos}: Starred directly above Labels: {starred:?} {shown_labels:?}"
             );
             assert!(
                 starred.top() > top[1].bottom() + 100.0,
@@ -26935,6 +26973,7 @@ mod rail_tests {
             assert!(list_header(&ctx).is_none(), "{macos}: the list is hidden");
             let chats = destination_rect(&ctx, Destination::Chats);
             let starred = destination_rect(&ctx, Destination::Starred);
+            let labels = destination_rect(&ctx, Destination::Labels);
             let settings = destination_rect(&ctx, Destination::Settings);
             let calls = destination_rect(&ctx, Destination::Calls);
             let show = stop_rect(&ctx, Stop::Sidebar).expect("Show the chat list");
@@ -26943,6 +26982,7 @@ mod rail_tests {
             assert_eq!(chats, top[0], "{macos}: Chats stays put");
             assert_eq!(calls, top[1], "{macos}: Calls stays put");
             assert_eq!(starred, shown_starred, "{macos}: Starred stays put");
+            assert_eq!(labels, shown_labels, "{macos}: Labels stays put");
             assert_eq!(settings, shown_settings, "{macos}: Settings stays put");
             let first = app.visible_chats()[0].id.clone();
             let avatar = recorded(&ctx, crate::ui::chats::compact_chat_id(&first))
@@ -27031,6 +27071,8 @@ mod rail_tests {
                         Stop::Chats,
                         Stop::Calls,
                         Stop::Starred,
+                        Stop::Labels,
+                        Stop::Scheduled,
                         Stop::Archived,
                         Stop::Locked,
                         Stop::Settings,
@@ -27433,6 +27475,94 @@ mod rail_tests {
         let chats = destination_rect(&ctx, Destination::Chats);
         click(&mut app, &ctx, 1180.0, chats.center());
         assert!(!app.show_starred && app.page == Page::Chats);
+    }
+
+    #[test]
+    fn the_rail_opens_the_label_manager_before_any_labels_exist() {
+        let (mut app, ctx) = open("chat", false);
+        assert!(app.labels.is_empty());
+        let labels = destination_rect(&ctx, Destination::Labels);
+        click(&mut app, &ctx, 1180.0, labels.center());
+        assert_eq!(app.dialog, Some(Dialog::Labels));
+        assert!(Destination::Labels.lit(&app));
+        frame(&mut app, &ctx, 1180.0, vec![escape()]);
+        assert!(!Destination::Labels.lit(&app));
+    }
+
+    #[test]
+    fn the_calendar_opens_scheduled_messages_and_escape_returns_to_chats() {
+        let (mut app, ctx) = open("scheduled", false);
+        let size = egui::vec2(1180.0, 780.0);
+        assert!(Destination::Scheduled.lit(&app));
+        let drawn = frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(drawn.iter().any(|text| text == "Pending"));
+        assert!(drawn.iter().any(|text| text == "Sent"));
+        frame(&mut app, &ctx, 1180.0, vec![escape()]);
+        assert_eq!(app.page, Page::Chats);
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        let button = destination_rect(&ctx, Destination::Scheduled);
+        click(&mut app, &ctx, 1180.0, button.center());
+        assert_eq!(app.page, Page::Scheduled);
+    }
+
+    #[test]
+    fn the_scheduled_messages_table_cancels_the_pending_series() {
+        let (mut app, ctx) = open("scheduled", false);
+        app.backend.record_demo_commands();
+        ctx.enable_accesskit();
+        let output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1180.0, 780.0),
+                )),
+                ..Default::default()
+            },
+            |ui| app.frame_ui(ui),
+        );
+        let tree = output.platform_output.accesskit_update.unwrap();
+        let bounds = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::Button
+                    && node.label() == Some("Cancel series")
+            })
+            .and_then(|(_, node)| node.bounds())
+            .expect("a pending recurring row offers a cancel button");
+        let center = egui::pos2(
+            ((bounds.x0 + bounds.x1) * 0.5) as f32,
+            ((bounds.y0 + bounds.y1) * 0.5) as f32,
+        );
+        click(&mut app, &ctx, 1180.0, center);
+        assert!(
+            app.backend
+                .take_demo_commands()
+                .iter()
+                .any(|command| matches!(command, crate::backend::Command::CancelSchedule(1)))
+        );
+    }
+
+    #[test]
+    fn the_chat_list_and_open_conversation_paint_badges_for_assigned_labels() {
+        let (mut app, ctx) = open("labels", false);
+        let size = egui::vec2(1180.0, 780.0);
+        let drawn = frame_at(&mut app, &ctx, size, Vec::new());
+        assert_eq!(drawn.iter().filter(|text| *text == "+2").count(), 2);
+        app.sidebar_visible = false;
+        let drawn = frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(list_header(&ctx).is_none());
+        assert_eq!(drawn.iter().filter(|text| *text == "+2").count(), 1);
+        app.sidebar_visible = true;
+        for chat in &mut app.chats {
+            chat.labels.clear();
+        }
+        let drawn = frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(!drawn.iter().any(|text| text == "+2"));
+        assert!(
+            drawn.iter().any(|text| text == "Work"),
+            "the filter chip remains"
+        );
     }
 
     /// A narrow window keeps the rail beside the list, and the rail goes

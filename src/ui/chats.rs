@@ -1610,7 +1610,24 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
         } else {
             theme::medium(14.5)
         };
-        let name = widgets::line(ui, &title, name_font, palette.text, name_width, 1);
+        let badge = labels::chat_badge(app, ui, chat, (name_width * 0.5).min(156.0));
+        let labels_width = badge
+            .as_ref()
+            .map_or(0.0, |badge| badge.width + labels::BADGE_GAP);
+        let name = widgets::line(
+            ui,
+            &title,
+            name_font,
+            palette.text,
+            (name_width - labels_width).max(0.0),
+            1,
+        );
+        if let Some(badge) = badge {
+            let x = left + name_width - badge.width;
+            let badge_rect =
+                badge.paint(ui, &palette, pos2(x, name_top + labels::BADGE_HEIGHT / 2.0));
+            labels::chat_badge_tooltip(app, ui, chat, badge_rect);
+        }
         name.paint(ui, pos2(left, name_top), palette.text);
 
         // Leave room for badges beside the latest-message preview.

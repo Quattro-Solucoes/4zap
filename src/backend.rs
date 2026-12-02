@@ -162,6 +162,14 @@ pub struct SendTurn {
 
 #[derive(Debug)]
 pub enum Command {
+    LoadScheduledTexts,
+    ScheduleText {
+        recipients: Vec<ChatId>,
+        text: String,
+        at: i64,
+        repeat: Option<crate::model::ScheduleRepeat>,
+    },
+    CancelSchedule(i64),
     FetchBlocklist,
     SetBlocked {
         chat: ChatId,
@@ -1229,6 +1237,8 @@ pub enum Command {
 
 #[derive(Debug)]
 pub enum Event {
+    ScheduledTexts(Vec<crate::model::ScheduledText>),
+    ScheduleSaved(bool),
     Blocklist {
         state: crate::blocking::Blocklist,
         error: Option<crate::blocking::Failure>,

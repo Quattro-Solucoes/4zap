@@ -972,31 +972,54 @@ them; the first time, ZapFast offers to set one up. The code is separate from
 your phone's and adds no encryption beyond the encrypted message archive.
 Leaving the tab, changing the code, or closing the window hides them again.
 
+## Scheduled messages
+
+Open **Schedule messages** from the calendar icon in the left rail. Search
+for contacts or groups and pick each recipient. Click a recipient's badge to
+remove it. Pick a date, hour and minute, write the message, and click
+**Schedule**. The app interprets the time in the computer's current time zone
+when you save it and sends to each chosen destination from the account that
+created the schedule.
+
+Enable **Repeat message** and set an interval in minutes, hours, days, weeks or
+months for recurring sends. Daily, weekly and monthly schedules follow local
+calendar time. If a month is shorter than the selected day, its occurrence uses
+the last day of that month. Each destination has its own history and series.
+
+The table shows each destination, message, schedule and status. Cancel a
+pending message or use **Cancel series** to stop a destination's repetitions.
+When the app reconnects after missing a scheduled send, it sends the pending
+occurrence and resumes at the next future interval. An unconfirmed result
+stops that series and remains in the table.
+
 ## Labels
 
 Labels are yours alone. They stay on this computer, they never reach your phone,
 and nobody else sees them. They are not WhatsApp Business labels, and ZapFast
-does not read or change those. Open **Labels** in any chat's right-click menu
-and choose **Manage labels…** to make one, with a name and one of the offered
-colours. ZapFast keeps up to twenty.
+does not read or change those. Click the tag icon in the left sidebar
+(**Manage labels**) to create a label with a name and a colour. ZapFast keeps
+up to twenty.
 
-A chat can wear several labels at once. The **Labels** submenu of a chat's
-right-click menu lists them, with a checkmark beside the ones the chat wears;
-click one to add or remove it. Deleting a label takes it off every chat and
-nothing else; the chats keep their messages.
+A chat can wear several labels at once. In a chat's right-click menu, open
+**Labels** and click a label to add or remove it. A checkmark shows which
+labels the chat has. A coloured badge appears beside the chat's name in the
+list and in the open conversation's header. A count shows when the chat has
+more labels. Hover over the badge to see every label on that chat. Deleting
+a label removes it from every chat.
 
 Once a label exists, a row of label chips appears under the other chips, one
 per label, with its colour and the number of unread chats wearing it, followed
 by a **+** that opens the label manager. Pick a label to list only the chats
-wearing it, channels included. A label is one more chip: picking it lets go of
-**Unread** or **Groups**, and picking one of those lets go of the label. Like
-the other chips, it does not narrow search or the archive. Click the active
+wearing it, channels included. When the labels overflow the row, **View all**
+opens the full list so you can pick any label from it. Picking a label clears
+filters such as **Unread** or **Groups**. Picking one of those clears the label.
+Like the other chips, labels do not narrow search or the archive. Click the active
 label chip again, or **All**, to see every chat.
 
 A thin rail runs down the left of the chat list: **Chats** and **Calls**
 (`Ctrl+Shift+1` and `Ctrl+Shift+2`, Command on macOS) at the top;
-**Starred**, **Archived** and **Locked** (while you have archived or locked
-chats), **Settings**, and your own picture (the account switcher) at the
+**Starred**, **Manage labels**, **Archived** and **Locked** (while you have
+archived or locked chats), **Settings**, and your own picture (the account switcher) at the
 bottom. The one on screen is lit. The chat list's header keeps its title, **New
 chat**, and the button beside it (`Ctrl+B`), which hides the list: the chats'
 avatars then fill the rail between its top and bottom buttons. Unread chats

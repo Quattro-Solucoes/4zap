@@ -2040,8 +2040,75 @@ pub enum Page {
     Chats,
     /// Every call of the account, newest first.
     Calls,
+    Scheduled,
     Settings,
     Wallpaper,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScheduleStatus {
+    Pending,
+    Sending,
+    Sent,
+    Failed,
+    Cancelled,
+    Unconfirmed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RepeatUnit {
+    Minutes,
+    Hours,
+    Days,
+    Weeks,
+    Months,
+}
+
+impl RepeatUnit {
+    pub const ALL: [Self; 5] = [
+        Self::Minutes,
+        Self::Hours,
+        Self::Days,
+        Self::Weeks,
+        Self::Months,
+    ];
+
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Self::Minutes => "minutes",
+            Self::Hours => "hours",
+            Self::Days => "days",
+            Self::Weeks => "weeks",
+            Self::Months => "months",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScheduleRepeat {
+    pub every: std::num::NonZeroU32,
+    pub unit: RepeatUnit,
+}
+
+#[derive(Clone, Debug)]
+pub struct ScheduledText {
+    pub id: i64,
+    pub chat: ChatId,
+    pub text: String,
+    pub at: i64,
+    pub status: ScheduleStatus,
+    pub repeat: Option<ScheduleRepeat>,
+}
+
+#[derive(Default)]
+pub struct ScheduleDraft {
+    pub recipients: Vec<ChatId>,
+    pub search: String,
+    pub text: String,
+    pub date: Option<jiff::civil::Date>,
+    pub time: Option<jiff::civil::Time>,
+    pub saving: bool,
+    pub repeat: Option<ScheduleRepeat>,
 }
 
 /// Which side of a call this account was on.
@@ -2729,6 +2796,8 @@ pub fn forward_limit(frequently_forwarded: bool) -> usize {
 /// Actions queued by views and applied after drawing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    ScheduleText,
+    CancelSchedule(i64),
     FetchBlocklist,
     SetBlocked {
         chat: ChatId,

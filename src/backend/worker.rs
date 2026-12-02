@@ -61,6 +61,7 @@ mod new_group;
 mod poll_history;
 mod polls;
 mod prefetch;
+mod schedule;
 mod star_recovery;
 mod sticker_pace;
 mod stickers;
@@ -1137,9 +1138,14 @@ pub async fn run(
     // file never is: a favourite fetched when the process died would
     // otherwise stay there forever, this folder having no other sweep.
     discard_attachment_staging(&worker.dirs.saved_sticker_dir());
+    if worker.archive.recover_scheduled_texts().is_err() {
+        log::warn!("could not recover scheduled messages");
+    }
     worker.start_bot().await;
     let mut wa_events = wa_events;
     let mut tick = tokio::time::interval(link_watch::CHECK_INTERVAL);
+    let mut schedule_tick = tokio::time::interval(Duration::from_secs(1));
+    schedule_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     'commands: loop {
         let deadline = worker.sync_deadline;
         // Cloned before the select so its branches never borrow the worker: a live call is the only
@@ -1199,6 +1205,7 @@ pub async fn run(
                 }
             }
             Some(event) = wa_events.recv() => worker.runtime_events(event, &mut wa_events).await,
+            _ = schedule_tick.tick() => worker.pump_scheduled_texts(),
             Some(event) = async {
                 match call_events.as_mut() {
                     Some(events) => events.recv().await.ok(),
@@ -2060,6 +2067,7 @@ impl Worker {
                     | Event::Contacts(_)
                     | Event::SearchHits { .. }
                     | Event::Labels(_)
+                    | Event::ScheduledTexts(_)
                     | Event::Typing { .. }
                     | Event::Call(_)
                     | Event::PhoneOnlyCall(_)
@@ -2677,6 +2685,7 @@ impl Worker {
         self.emit(Event::LinkPreviewsDisabled(self.link_previews_disabled));
         self.emit(Event::Contacts(self.contacts.values().cloned().collect()));
         self.emit_chats();
+        self.emit_scheduled_texts();
     }
 
     /// Measures the media cache off the runtime, emptying it first when
@@ -7543,7 +7552,15 @@ impl Worker {
                 quoting,
                 mentions,
                 preview,
-            } => self.send_text(chat, text, quoting, mentions, preview),
+            } => self.send_text(chat, text, quoting, mentions, preview, None),
+            Command::LoadScheduledTexts => self.emit_scheduled_texts(),
+            Command::ScheduleText {
+                recipients,
+                text,
+                at,
+                repeat,
+            } => self.save_schedule(recipients, &text, at, repeat),
+            Command::CancelSchedule(id) => self.cancel_schedule(id),
             Command::FetchLinkPreview { url } => self.fetch_link_preview(url),
             Command::SendLocation {
                 chat,
@@ -9209,6 +9226,12 @@ impl Worker {
                 }
             }
             Command::Sent { chat, id, error } => {
+                let scheduled =
+                    self.archive
+                        .finish_scheduled_text(&id, error.is_none(), crate::util::now());
+                if matches!(scheduled, Ok(true)) {
+                    self.emit_scheduled_texts();
+                }
                 let completed = self.interactive_sending.iter().find_map(
                     |((pending_chat, source), pending_id)| {
                         (pending_chat == &chat && pending_id == &id).then(|| source.clone())
@@ -9244,7 +9267,9 @@ impl Worker {
                 self.emit_message(&chat, &id);
                 self.emit_chat(&chat);
                 self.advance_serial_forward(&id);
-                if let Some(error) = error {
+                if let Some(error) = error
+                    && !matches!(scheduled, Ok(true))
+                {
                     self.emit(Event::Error(format!("Message not sent: {error}")));
                 }
             }
@@ -9827,6 +9852,7 @@ impl Worker {
         quoting: Option<crate::model::ReplyTarget>,
         mentions: Vec<String>,
         preview: Option<crate::model::ComposedPreview>,
+        schedule: Option<i64>,
     ) {
         let (context, shown) = match self.quote_target(&chat, quoting.as_ref()) {
             Ok(Some((context, shown))) => (Some(context), Some(shown)),
@@ -9849,6 +9875,16 @@ impl Worker {
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let mentions = self.mentions_of(&mentions);
         let id = client.generate_message_id().into_string();
+        if let Some(schedule) = schedule {
+            match self.archive.claim_scheduled_text(schedule, &id) {
+                Ok(true) => self.emit_scheduled_texts(),
+                Ok(false) => return,
+                Err(_) => {
+                    log::warn!("could not claim scheduled message");
+                    return;
+                }
+            }
+        }
         let row = Message {
             id: id.clone(),
             chat: chat.clone(),

@@ -15,10 +15,10 @@ use crate::theme::{self, Icon, Palette};
 use crate::util;
 use crate::{bidi, emoji};
 
+use super::calendar::{CELL, month_grid, month_step};
 use super::focus::{Stop, TabStop};
 use super::widgets;
 
-const CELL: f32 = 30.0;
 const MIN_WIDTH: f32 = 300.0;
 const MAX_WIDTH: f32 = 520.0;
 /// The narrowest conversation a docked pane leaves beside it. Below this the
@@ -462,7 +462,19 @@ fn calendar_popup(app: &mut App, ui: &egui::Ui, palette: &Palette, button: Rect)
                     ui.set_width(CELL * 7.0);
                     month_header(app, ui, palette);
                     ui.add_space(6.0);
-                    month_grid(app, ui, palette);
+                    let today = util::today();
+                    if let Some(date) = month_grid(
+                        ui,
+                        palette,
+                        app.locale,
+                        "chat-search-day",
+                        app.chat_search_month,
+                        app.chat_search_day,
+                        |date| date <= today,
+                    ) {
+                        let next = (app.chat_search_day != Some(date)).then_some(date);
+                        app.actions.push(Action::SetChatSearchDay(next));
+                    }
                 });
         });
     let popup = area.response.rect;
@@ -519,114 +531,6 @@ fn month_header(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             }
         });
     });
-}
-
-fn month_grid(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
-    let month = app.chat_search_month;
-    let today = util::today();
-    let block = CELL * 7.0;
-    let head = 18.0;
-    let height = head + 4.0 + CELL * 6.0;
-    let (rect, _) = ui.allocate_exact_size(vec2(block, height), Sense::hover());
-    let left = rect.left();
-    let top = rect.top() + head + 4.0;
-    for (offset, name) in util::weekday_headings(app.locale).iter().enumerate() {
-        ui.painter().text(
-            pos2(
-                left + CELL * offset as f32 + CELL / 2.0,
-                rect.top() + head / 2.0,
-            ),
-            Align2::CENTER_CENTER,
-            name,
-            theme::regular(11.0),
-            palette.dim,
-        );
-    }
-    let first = month.first_of_month();
-    let lead = usize::try_from(first.weekday().to_monday_zero_offset()).unwrap_or(0);
-    for day in 1..=first.days_in_month() {
-        let Ok(date) = Date::new(month.year(), month.month(), day) else {
-            continue;
-        };
-        let index = lead + usize::try_from(day - 1).unwrap_or(0);
-        let cell = Rect::from_center_size(
-            pos2(
-                left + CELL * (index % 7) as f32 + CELL / 2.0,
-                top + CELL * (index / 7) as f32 + CELL / 2.0,
-            ),
-            Vec2::splat(CELL),
-        );
-        let future = date > today;
-        let response = ui.interact(
-            cell,
-            egui::Id::unique(("chat-search-day", month.year(), month.month(), day)),
-            if future {
-                Sense::hover()
-            } else {
-                Sense::click()
-            },
-        );
-        let selected = app.chat_search_day == Some(date);
-        // Reachable and announced like every other button: the keyboard walks
-        // to each day and a screen reader reads the date it picks.
-        theme::reveal_focus(&response);
-        theme::focus_outline(ui, response.id, cell.shrink(1.0), CELL / 2.0);
-        let label = util::long_date(app.locale, date);
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(egui::Role::Button, !future, selected, &label)
-        });
-        let radius = CELL / 2.0 - 1.0;
-        if selected {
-            ui.painter()
-                .circle_filled(cell.center(), radius, palette.accent);
-        } else if response.hovered() && !future {
-            ui.painter()
-                .circle_filled(cell.center(), radius, palette.surface_hover);
-        } else if date == today {
-            ui.painter().circle_stroke(
-                cell.center(),
-                radius,
-                Stroke::new(1.0, palette.surface_active),
-            );
-        }
-        let colour = if selected {
-            palette.on_accent
-        } else if future {
-            palette.dim
-        } else {
-            palette.text
-        };
-        ui.painter().text(
-            cell.center(),
-            Align2::CENTER_CENTER,
-            day.to_string(),
-            theme::regular(13.0),
-            colour,
-        );
-        if response.clicked() {
-            // A second click on the picked day clears it.
-            let next = if selected { None } else { Some(date) };
-            app.actions.push(Action::SetChatSearchDay(next));
-        }
-        if !future {
-            response.on_hover_cursor(egui::CursorIcon::PointingHand);
-        }
-    }
-}
-
-fn month_step(month: Date, direction: i32) -> Date {
-    let (year, number) = if direction < 0 {
-        if month.month() == 1 {
-            (month.year() - 1, 12)
-        } else {
-            (month.year(), month.month() - 1)
-        }
-    } else if month.month() == 12 {
-        (month.year() + 1, 1)
-    } else {
-        (month.year(), month.month() + 1)
-    };
-    Date::new(year, number, 1).unwrap_or(month)
 }
 
 /// Where a search result's row keeps its widget id, by its message, for

@@ -3,6 +3,7 @@
 pub mod accounts;
 mod attachment_preview;
 mod blocking;
+mod calendar;
 pub mod call;
 pub mod calls;
 mod chat_export;
@@ -27,6 +28,7 @@ pub mod pane;
 pub mod picker;
 pub mod polls;
 pub mod rail;
+mod schedule;
 pub mod settings;
 pub mod update;
 mod voice_bar;
@@ -137,7 +139,7 @@ fn list_pane_only(app: &App) -> bool {
     match app.page {
         Page::Chats => app.current_chat().is_none(),
         Page::Calls => app.current_chat().is_none() || !app.call_picked(),
-        Page::Settings | Page::Wallpaper => false,
+        Page::Scheduled | Page::Settings | Page::Wallpaper => false,
     }
 }
 
@@ -190,6 +192,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
             );
             match app.page {
                 Page::Settings => settings::show(app, ui),
+                Page::Scheduled => schedule::show(app, ui),
                 Page::Chats => conversation::show(app, ui),
                 // The open chat stays beside the call history.
                 Page::Calls if app.current_chat().is_some() => conversation::show(app, ui),

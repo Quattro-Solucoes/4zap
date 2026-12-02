@@ -3862,6 +3862,18 @@ impl App {
                 self.call_log = entries;
                 self.call_log_loaded = true;
             }
+            Event::ScheduledTexts(rows) => self.scheduled_texts = rows,
+            Event::ScheduleSaved(saved) => {
+                self.schedule_draft.saving = false;
+                if saved {
+                    self.schedule_draft = Default::default();
+                } else if !self.events_hidden {
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "Could not save scheduled message",
+                    ));
+                }
+            }
             Event::Labels(labels) => {
                 self.labels = labels;
                 self.prune_labels();
@@ -5219,6 +5231,8 @@ impl App {
                 self.poll_draft = Default::default();
                 self.notifications.clear_account(&account);
                 self.chats.clear();
+                self.scheduled_texts.clear();
+                self.schedule_draft = Default::default();
                 self.conversations.clear();
                 self.contacts.clear();
                 self.avatars.clear();
@@ -7505,6 +7519,12 @@ impl App {
             }
             Action::Open(page) => {
                 let opens_chats = page == Page::Chats;
+                if page == Page::Scheduled {
+                    self.close_info();
+                    self.close_chat_search();
+                    self.show_starred = false;
+                    self.backend.send(Command::LoadScheduledTexts);
+                }
                 // Privacy can change on the phone at any time, and nothing
                 // announces it: read it again whenever Settings opens.
                 if page == Page::Settings && self.page != Page::Settings && self.is_connected() {
@@ -7549,6 +7569,33 @@ impl App {
                     // Settings open unfiltered next time.
                     self.settings_search.clear();
                     self.refocus_composer(ctx);
+                }
+            }
+            Action::ScheduleText => {
+                if self.page != Page::Scheduled
+                    || self.backend.is_offline()
+                    || self.schedule_draft.saving
+                {
+                    return;
+                }
+                let draft = &self.schedule_draft;
+                if let Some(at) = crate::util::schedule_time(draft.date, draft.time)
+                    && at > crate::util::now()
+                    && !draft.recipients.is_empty()
+                    && !draft.text.trim().is_empty()
+                {
+                    self.backend.send(Command::ScheduleText {
+                        recipients: draft.recipients.clone(),
+                        text: draft.text.trim().to_owned(),
+                        at,
+                        repeat: draft.repeat,
+                    });
+                    self.schedule_draft.saving = true;
+                }
+            }
+            Action::CancelSchedule(id) => {
+                if self.page == Page::Scheduled {
+                    self.backend.send(Command::CancelSchedule(id));
                 }
             }
             Action::ToggleSettings => {

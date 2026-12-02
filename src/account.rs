@@ -115,6 +115,8 @@ pub struct Account {
     /// The chip the Calls page's history shows.
     pub call_filter: crate::model::CallFilter,
     pub labels: Vec<Label>,
+    pub scheduled_texts: Vec<crate::model::ScheduledText>,
+    pub schedule_draft: crate::model::ScheduleDraft,
     /// Starred messages, newest star first, and whether the left panel lists
     /// them instead of the chats.
     pub starred: Vec<crate::archive::Starred>,
@@ -244,6 +246,8 @@ impl Account {
             chat_filter,
             call_filter,
             labels: Vec::new(),
+            scheduled_texts: Vec::new(),
+            schedule_draft: Default::default(),
             starred: Vec::new(),
             show_starred: false,
             stars: HashMap::new(),

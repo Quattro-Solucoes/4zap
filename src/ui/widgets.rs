@@ -2007,8 +2007,37 @@ pub fn filter_chip(
     dotted_chip(ui, palette, None, label, count, selected)
 }
 
-/// A filter chip led by a coloured dot, for filters the user named and
-/// coloured, such as labels.
+pub(super) const FILTER_CHIP_HEIGHT: f32 = 28.0;
+
+/// Width of a filter chip, including its optional dot and unread count.
+pub(super) fn dotted_chip_width(ui: &Ui, has_dot: bool, label: &str, count: usize) -> f32 {
+    chip_text(ui, has_dot, label, count, Color32::PLACEHOLDER).2
+}
+
+fn chip_text(
+    ui: &Ui,
+    has_dot: bool,
+    label: &str,
+    count: usize,
+    color: Color32,
+) -> (
+    std::sync::Arc<egui::Galley>,
+    Option<std::sync::Arc<egui::Galley>>,
+    f32,
+) {
+    let painter = ui.painter();
+    let text = painter.layout_no_wrap(label.to_owned(), theme::medium(12.5), color);
+    let number =
+        (count > 0).then(|| painter.layout_no_wrap(count.to_string(), theme::regular(11.5), color));
+    let dot_width = if has_dot { 13.0 } else { 0.0 };
+    let width = 18.0
+        + dot_width
+        + text.size().x
+        + number.as_ref().map_or(0.0, |number| 5.0 + number.size().x);
+    (text, number, width)
+}
+
+/// Draws a filter chip with an optional coloured dot and unread count.
 pub fn dotted_chip(
     ui: &mut Ui,
     palette: &Palette,
@@ -2022,15 +2051,10 @@ pub fn dotted_chip(
     } else {
         palette.secondary
     };
-    let painter = ui.painter();
-    let text = painter.layout_no_wrap(label.to_owned(), theme::medium(12.5), color);
-    let number =
-        (count > 0).then(|| painter.layout_no_wrap(count.to_string(), theme::regular(11.5), color));
+    let (text, number, width) = chip_text(ui, dot.is_some(), label, count, color);
     let gap = 5.0;
     let dot_width = if dot.is_some() { 8.0 + gap } else { 0.0 };
-    let width =
-        dot_width + text.size().x + number.as_ref().map_or(0.0, |number| gap + number.size().x);
-    let (rect, response) = ui.allocate_exact_size(vec2(width + 18.0, 28.0), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, FILTER_CHIP_HEIGHT), Sense::click());
     theme::reveal_focus(&response);
     theme::focus_outline(ui, response.id, rect, rect.height() / 2.0);
     if ui.is_rect_visible(rect) {

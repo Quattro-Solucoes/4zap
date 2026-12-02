@@ -1,7 +1,7 @@
 //! The navigation rail on the left of the chat list, as WhatsApp's desktop
-//! clients have it: Chats and Calls at the top; Starred, Archived and Locked
-//! chats (while there are any), Settings and our own avatar (the account
-//! switcher) at the bottom. While the chat list is hidden, the chats'
+//! clients have it: Chats and Calls at the top; Starred, Labels, Archived
+//! and Locked chats (while there are any), Settings and our own avatar (the
+//! account switcher) at the bottom. While the chat list is hidden, the chats'
 //! avatars fill the rail between the two, so every chat is still one click
 //! away. Beside the list they would only repeat it.
 
@@ -9,7 +9,7 @@ use egui::{Frame, Margin, Rect, Sense, Vec2, vec2};
 
 use crate::app::App;
 use crate::i18n::gettext;
-use crate::model::{Action, Page};
+use crate::model::{Action, Dialog, Page};
 use crate::theme::{self, Icon, Palette};
 
 use super::focus::{Stop, TabStop};
@@ -68,6 +68,8 @@ pub enum Destination {
     Archived,
     Locked,
     Settings,
+    Labels,
+    Scheduled,
 }
 
 impl Destination {
@@ -81,6 +83,8 @@ impl Destination {
             Self::Archived => chats && app.show_archived,
             Self::Locked => chats && app.locked_folder_open(),
             Self::Settings => matches!(app.page, Page::Settings | Page::Wallpaper),
+            Self::Labels => app.dialog == Some(Dialog::Labels),
+            Self::Scheduled => app.page == Page::Scheduled,
         }
     }
 
@@ -94,8 +98,7 @@ impl Destination {
         }
     }
 
-    /// The actions that bring the window here. None of the destinations is
-    /// a toggle but Settings, whose button closes it again as Escape does.
+    /// The actions that open a destination.
     pub fn actions(self, app: &App) -> Vec<Action> {
         let mut actions = Vec::new();
         let to_chats = |actions: &mut Vec<Action>| {
@@ -146,6 +149,8 @@ impl Destination {
                 }
             }
             Self::Settings => actions.push(Action::ToggleSettings),
+            Self::Labels => actions.push(Action::ShowDialog(Dialog::Labels)),
+            Self::Scheduled => actions.push(Action::Open(Page::Scheduled)),
         }
         actions
     }
@@ -185,6 +190,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         }
         let bottom: Vec<Destination> = [
             Destination::Starred,
+            Destination::Labels,
+            Destination::Scheduled,
             Destination::Archived,
             Destination::Locked,
             Destination::Settings,
@@ -313,6 +320,16 @@ fn destination_button(
             Icon::Star,
             Stop::Starred,
             gettext(app.locale, "Starred messages").into_owned(),
+        ),
+        Destination::Labels => (
+            Icon::Tag,
+            Stop::Labels,
+            gettext(app.locale, "Manage labels").into_owned(),
+        ),
+        Destination::Scheduled => (
+            Icon::Calendar,
+            Stop::Scheduled,
+            super::schedule::title(app.locale).into_owned(),
         ),
         Destination::Archived => {
             // The count the Archived chip carried: archived chats unread.

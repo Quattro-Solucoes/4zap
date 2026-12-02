@@ -5,10 +5,22 @@
 //! English is both the source language and the fallback for any untranslated
 //! message. Only languages with a catalog are offered.
 
-pub use fastframe_i18n::{gettext, ngettext, pgettext};
+use std::borrow::Cow;
+
+pub use fastframe_i18n::{ngettext, pgettext};
 use serde::{Deserialize, Serialize};
 
 include!(concat!(env!("OUT_DIR"), "/catalogs.rs"));
+
+/// Keeps the existing catalog keys while displaying the current product name.
+pub fn gettext(locale: Locale, source: &'static str) -> Cow<'static, str> {
+    let text = fastframe_i18n::gettext(locale, source);
+    if text.contains("ZapFast") {
+        Cow::Owned(text.replace("ZapFast", "4zap"))
+    } else {
+        text
+    }
+}
 
 /// The interface languages ZapFast knows about.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -187,6 +199,18 @@ pub fn resolve(interface_language: Option<Locale>) -> Locale {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interface_translations_use_the_4zap_name() {
+        assert_eq!(
+            gettext(Locale::English, "ZapFast is locked"),
+            "4zap is locked"
+        );
+        assert_eq!(
+            gettext(Locale::PortugueseBrazil, "ZapFast is locked"),
+            "O 4zap está bloqueado"
+        );
+    }
 
     #[test]
     fn dutch_is_detected_and_preserved_as_a_language_choice() {

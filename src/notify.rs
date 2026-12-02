@@ -461,7 +461,7 @@ impl<T: std::io::Read + std::io::Seek + Send + Sync> ReadSeek for T {}
 /// ("Type a message").
 pub fn locked_lines(locale: crate::i18n::Locale) -> (String, String) {
     (
-        "ZapFast".to_owned(),
+        "4zap".to_owned(),
         // Translators: the body of a notification that hides who wrote and
         // what: a message has arrived.
         crate::i18n::pgettext(locale, "notification", "New message").into_owned(),
@@ -525,15 +525,16 @@ fn deliver(
         return;
     };
     let client = match CLIENT.get_or_init(|| {
+        let [red, green, blue, _] = crate::theme::BRAND_PURPLE.to_array();
         Client::new(
-            App::new(notification_app_id(), "ZapFast")
+            App::new(notification_app_id(), "4zap")
                 .desktop_entry("zapfast")
                 .icon("zapfast")
-                // ZapFast's green, the theme's accent, behind the logo on
-                // Windows toasts, so Windows 11's dark theme leaves it as drawn.
+                // The brand colour behind the logo on Windows toasts keeps
+                // Windows 11's dark theme from recolouring it.
                 .logo(
                     include_bytes!("../packaging/macos/icon-1024.png"),
-                    [0x00, 0xa8, 0x84],
+                    [red, green, blue],
                 ),
         )
     }) {

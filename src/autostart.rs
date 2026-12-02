@@ -11,7 +11,9 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use fastframe_autostart::{Autostart, Start, State};
 
 fn autostart() -> Autostart {
-    Autostart::new("zapfast", "ZapFast")
+    // On Windows the name is also the registry key for existing login entries.
+    let name = if cfg!(windows) { "ZapFast" } else { "4zap" };
+    Autostart::new("zapfast", name)
 }
 
 /// What a finished read or change found.

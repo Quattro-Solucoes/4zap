@@ -141,7 +141,8 @@ name or description, in the interface language or in English.
 - **Wallpaper**: WhatsApp's light and dark chat wallpaper colours, with or
   without doodles.
 - **Zoom**: interface scale, also `Ctrl+Plus`, `Ctrl+Minus` and `Ctrl+0`.
-- **Language**: the interface language, or **Auto** to follow the system.
+- **Language**: new installations start in Brazilian Portuguese. Choose a
+  language or select **Auto** to follow the system.
   Brazilian Portuguese, European Portuguese, German, Spanish, Italian, French,
   Russian, Simplified Chinese, Traditional Chinese, Turkish, Indonesian,
   Javanese, Sundanese, Dutch, and Polish are available; otherwise English. Auto picks Brazilian Portuguese

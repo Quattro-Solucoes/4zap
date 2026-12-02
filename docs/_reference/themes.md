@@ -25,6 +25,10 @@ ZapFast never rewrites them, and one you delete stays deleted.
 
 ## A first theme
 
+The built-in Light and Dark themes use purple accents based on `#7101F2`.
+Dark uses a lighter violet for highlights and controls so they stay readable
+against dark backgrounds.
+
 Save this as `themes/gruvbox.json`:
 
 ```json

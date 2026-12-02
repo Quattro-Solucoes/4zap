@@ -2642,11 +2642,10 @@ mod tests {
         );
     }
 
-    /// WhatsApp's bubbles are drawn exactly as before the Messages balloon
-    /// was rebuilt: every shape, point and colour of a tailed and a tailless
-    /// bubble, in both palettes, hashes to the value recorded then.
+    /// The WhatsApp-style bubble rendering stays consistent with the built-in
+    /// palettes, including the shape and colours with or without a tail.
     #[test]
-    fn whatsapp_bubbles_are_unchanged() {
+    fn whatsapp_bubbles_match_the_builtin_palettes() {
         let rect = Rect::from_min_size(pos2(100.5, 50.25), vec2(213.75, 41.5));
         // FNV-1a, stable across toolchains, over every shape's debug text.
         let mut fingerprint: u64 = 0xcbf2_9ce4_8422_2325;
@@ -2664,8 +2663,8 @@ mod tests {
         assert_eq!(fingerprint, WHATSAPP_BUBBLES);
     }
 
-    /// The fingerprint [`whatsapp_bubbles_are_unchanged`] recorded.
-    const WHATSAPP_BUBBLES: u64 = 0x179b_3424_7615_2b9a;
+    /// The fingerprint for both built-in palettes.
+    const WHATSAPP_BUBBLES: u64 = 0xf0db_c7a8_4f63_0af7;
 
     /// Every shape-checking test below draws into this view.
     const SCREEN: egui::Rangef = egui::Rangef {

@@ -32,8 +32,8 @@ do WhatsApp Web com os processos do Chromium.
 <img class="VPImage dark" src="{{ '/screenshot.png' | relative_url }}" alt="O ZapFast mostrando uma conversa com um anexo, mensagens de voz, reações, uma resposta citada e uma prévia de link" width="1800" height="1360">
 <img class="VPImage light" src="{{ '/screenshot-light.png' | relative_url }}" alt="O ZapFast mostrando uma conversa com um anexo, mensagens de voz, reações, uma resposta citada e uma prévia de link" width="1800" height="1360">
 
-A maior parte do app já está em português do Brasil, e ele segue o idioma
-do seu sistema.
+Novas instalações abrem em português do Brasil. Para seguir o idioma do
+sistema, escolha **Automático** em **Configurações → Aparência → Idioma**.
 
 ## Como instalar
 

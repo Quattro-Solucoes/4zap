@@ -104,6 +104,8 @@ pub enum BubbleStyle {
     Messages,
 }
 
+pub(crate) const BRAND_PURPLE: Color32 = Color32::from_rgb(0x71, 0x01, 0xf2);
+
 impl Palette {
     pub fn dark() -> Self {
         Self {
@@ -112,23 +114,24 @@ impl Palette {
             panel: Color32::from_rgb(0x11, 0x1b, 0x21),
             surface: Color32::from_rgb(0x20, 0x2c, 0x33),
             surface_hover: Color32::from_rgb(0x2a, 0x39, 0x42),
-            surface_active: Color32::from_rgb(0x35, 0x44, 0x4d),
+            surface_active: Color32::from_rgb(0x35, 0x27, 0x47),
             outline: Color32::from_rgb(0x22, 0x2d, 0x34),
             text: Color32::from_rgb(0xe9, 0xed, 0xef),
             // Secondary and dim text reach WCAG AA (4.5:1) on the window,
             // panel, surface, and menu colours.
             secondary: Color32::from_rgb(0x97, 0xa5, 0xae),
             dim: Color32::from_rgb(0x8a, 0x98, 0x9f),
-            accent: Color32::from_rgb(0x00, 0xa8, 0x84),
-            accent_hover: Color32::from_rgb(0x06, 0xcf, 0x9c),
-            on_accent: Color32::from_rgb(0x0b, 0x14, 0x1a),
+            // The lighter violet stays readable as text on the dark surfaces.
+            accent: Color32::from_rgb(0xcc, 0x98, 0xff),
+            accent_hover: Color32::from_rgb(0xdf, 0xc0, 0xff),
+            on_accent: Color32::from_rgb(0x20, 0x13, 0x31),
             danger: Color32::from_rgb(0xf1, 0x5c, 0x6d),
             warning: Color32::from_rgb(0xff, 0xd2, 0x79),
             overlay: Color32::from_rgb(0x23, 0x31, 0x38),
             shadow: Color32::from_black_alpha(140),
             chat: Color32::from_rgb(0x0b, 0x14, 0x1a),
             bubble_in: Color32::from_rgb(0x20, 0x2c, 0x33),
-            bubble_out: Color32::from_rgb(0x00, 0x5c, 0x4b),
+            bubble_out: Color32::from_rgb(0x4e, 0x34, 0x73),
             link: Color32::from_rgb(0x53, 0xbd, 0xeb),
             read: Color32::from_rgb(0x53, 0xbd, 0xeb),
             bubbles: BubbleStyle::WhatsApp,
@@ -208,17 +211,15 @@ impl Palette {
             panel: Color32::from_rgb(0xff, 0xff, 0xff),
             surface: Color32::from_rgb(0xf0, 0xf2, 0xf5),
             surface_hover: Color32::from_rgb(0xe6, 0xe9, 0xec),
-            surface_active: Color32::from_rgb(0xd9, 0xdd, 0xe1),
+            surface_active: Color32::from_rgb(0xf1, 0xe7, 0xfc),
             outline: Color32::from_rgb(0xe9, 0xed, 0xef),
             text: Color32::from_rgb(0x11, 0x1b, 0x21),
             // Secondary and dim text reach WCAG AA (4.5:1) on the window,
-            // panel, surface, chat, and menu colours. The accent is the green
-            // WhatsApp uses in its light theme, readable as text on white and
-            // under white button labels.
+            // panel, surface, chat, and menu colours.
             secondary: Color32::from_rgb(0x51, 0x5f, 0x67),
             dim: Color32::from_rgb(0x63, 0x6b, 0x72),
-            accent: Color32::from_rgb(0x00, 0x80, 0x69),
-            accent_hover: Color32::from_rgb(0x00, 0x6e, 0x5a),
+            accent: BRAND_PURPLE,
+            accent_hover: Color32::from_rgb(0x5d, 0x00, 0xc9),
             on_accent: Color32::WHITE,
             danger: Color32::from_rgb(0xea, 0x00, 0x38),
             warning: Color32::from_rgb(0xa0, 0x6b, 0x00),
@@ -226,9 +227,8 @@ impl Palette {
             shadow: Color32::from_black_alpha(LIGHT_SHADOW_ALPHA),
             chat: Color32::from_rgb(0xef, 0xea, 0xe2),
             bubble_in: Color32::from_rgb(0xff, 0xff, 0xff),
-            bubble_out: Color32::from_rgb(0xd9, 0xfd, 0xd3),
-            link: Color32::from_rgb(0x02, 0x7e, 0xb5),
-            // The lighter blue vanished on the green outgoing bubble.
+            bubble_out: Color32::from_rgb(0xf1, 0xe6, 0xff),
+            link: Color32::from_rgb(0x08, 0x62, 0x92),
             read: Color32::from_rgb(0x02, 0x7e, 0xb5),
             bubbles: BubbleStyle::WhatsApp,
         }
@@ -1755,7 +1755,12 @@ mod tests {
             // instead. Their text colours above still reach AA.
             if p.bubbles != BubbleStyle::Messages {
                 pairs.push(("accent text on panel".into(), p.accent, p.panel));
+                pairs.push(("accent text on surface".into(), p.accent, p.surface));
                 pairs.push(("button label on accent".into(), p.on_accent, p.accent));
+                pairs.push(("button label on hover".into(), p.on_accent, p.accent_hover));
+                pairs.push(("dim text on selection".into(), p.dim, p.surface_active));
+                pairs.push(("accent on outgoing bubble".into(), p.accent, p.bubble_out));
+                pairs.push(("link on outgoing bubble".into(), p.link, p.bubble_out));
             }
             let pairs: Vec<_> = pairs
                 .iter()

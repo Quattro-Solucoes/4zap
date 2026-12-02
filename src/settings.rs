@@ -699,7 +699,10 @@ impl Settings {
                     Self::default()
                 }
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self::default(),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Self {
+                interface_language: Some(crate::i18n::Locale::PortugueseBrazil),
+                ..Self::default()
+            },
             Err(error) => {
                 log::warn!("could not read settings: {error}");
                 Self::default()
@@ -1224,6 +1227,23 @@ mod tests {
         assert!(!settings.enter_sends);
         assert!(settings.custom_theme_cache.is_none());
         assert_eq!(settings.custom_theme.as_deref(), Some("mine.json"));
+    }
+
+    #[test]
+    fn brazilian_portuguese_is_the_language_for_new_settings_files() {
+        use crate::i18n::Locale;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let settings = Settings::load(&path);
+        assert_eq!(settings.interface_language, Some(Locale::PortugueseBrazil));
+        settings.save(&path).unwrap();
+        assert_eq!(Settings::load(&path), settings);
+
+        for contents in [r#"{}"#, r#"{"interface_language":null}"#] {
+            std::fs::write(&path, contents).unwrap();
+            assert_eq!(Settings::load(&path).interface_language, None);
+        }
     }
 
     #[test]

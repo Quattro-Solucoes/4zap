@@ -57,8 +57,9 @@ The packaged desktop entry is `packaging/applications/zapfast.desktop`;
 
 ## Link with your phone
 
-On first launch, ZapFast follows your system appearance. Choose another theme
-in **Settings > Appearance**; ZapFast remembers your choice.
+The app appears as **4zap** in the window, menus, and notifications. On first
+launch, it follows your system appearance. Choose another theme in **Settings
+> Appearance** and the app remembers your choice.
 
 ZapFast links as a companion device, like WhatsApp Web. Start it and either:
 

@@ -27506,7 +27506,7 @@ mod rail_tests {
     }
 
     #[test]
-    fn the_scheduled_messages_table_cancels_the_pending_series() {
+    fn cancelling_a_scheduled_series_requires_confirmation() {
         let (mut app, ctx) = open("scheduled", false);
         app.backend.record_demo_commands();
         ctx.enable_accesskit();
@@ -27535,6 +27535,17 @@ mod rail_tests {
             ((bounds.y0 + bounds.y1) * 0.5) as f32,
         );
         click(&mut app, &ctx, 1180.0, center);
+        assert!(matches!(app.dialog, Some(Dialog::ConfirmCancelSchedule(1))));
+        assert!(app.backend.take_demo_commands().is_empty());
+
+        frame(&mut app, &ctx, 1180.0, vec![escape()]);
+        assert!(app.dialog.is_none());
+        assert!(app.backend.take_demo_commands().is_empty());
+        click(&mut app, &ctx, 1180.0, center);
+        let confirm = focus::named_button(&ctx, "Cancel series").unwrap();
+        let confirm = ctx.read_response(confirm).unwrap().rect.center();
+        click(&mut app, &ctx, 1180.0, confirm);
+        assert!(app.dialog.is_none());
         assert!(
             app.backend
                 .take_demo_commands()

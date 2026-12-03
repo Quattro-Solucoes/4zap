@@ -7,13 +7,125 @@
 use std::ops::Range;
 use std::sync::Arc;
 
-use egui::text::LayoutJob;
+use egui::text::{CCursor, CCursorRange, LayoutJob};
 use egui::{Color32, FontId, Galley, Pos2, Stroke, TextFormat};
 use fastframe_text::snap_to_pixels;
 
 use crate::bidi;
 use crate::emoji;
+use crate::model::ComposerFormat;
 use crate::theme;
+
+/// Update the markup and keep the edit together with its cursor position in
+/// the text field's undo history.
+pub(crate) fn format_editor(
+    ctx: &egui::Context,
+    id: egui::Id,
+    text: &mut String,
+    format: ComposerFormat,
+    selection: CCursorRange,
+) -> bool {
+    let range = selection.as_sorted_char_range();
+    let (start, end) = (range.start.0, range.end.0);
+    if end > text.chars().count() {
+        return false;
+    }
+    let byte = |index| {
+        text.char_indices()
+            .nth(index)
+            .map_or(text.len(), |(byte, _)| byte)
+    };
+    let marker = format.marker();
+    let (edits, start, end) = match format {
+        ComposerFormat::BulletedList | ComposerFormat::NumberedList | ComposerFormat::Quote => {
+            let from = text[..byte(start)].rfind('\n').map_or(0, |at| at + 1);
+            let to = byte(end);
+            let edits: Vec<_> = std::iter::once(from)
+                .chain(
+                    text[from..to]
+                        .match_indices('\n')
+                        .map(|(at, _)| from + at + 1),
+                )
+                .take_while(|&at| at < to || (start == end && at == to))
+                .enumerate()
+                .map(|(index, at)| {
+                    let prefix = if format == ComposerFormat::NumberedList {
+                        format!("{}. ", index + 1)
+                    } else {
+                        marker.to_owned()
+                    };
+                    (at, prefix)
+                })
+                .collect();
+            let added: usize = edits.iter().map(|(_, prefix)| prefix.len()).sum();
+            (edits, start + marker.len(), end + added)
+        }
+        _ => {
+            let spans = if start == end {
+                vec![(start, end)]
+            } else {
+                composer_format_spans(text, start, end, format)
+            };
+            let (Some(first), Some(last)) = (spans.first(), spans.last()) else {
+                return false;
+            };
+            let edits = spans
+                .iter()
+                .flat_map(|&(from, to)| {
+                    [
+                        (byte(from), marker.to_owned()),
+                        (byte(to), marker.to_owned()),
+                    ]
+                })
+                .collect();
+            (
+                edits,
+                first.0 + marker.len(),
+                last.1 + marker.len() * (2 * spans.len() - 1),
+            )
+        }
+    };
+    let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+    let mut undo = state.undoer();
+    undo.add_undo(&(selection, text.clone()));
+    // Insert back to front so the remaining offsets stay valid.
+    for (at, marker) in edits.into_iter().rev() {
+        text.insert_str(at, &marker);
+    }
+    let selection = CCursorRange::two(CCursor::new(start), CCursor::new(end));
+    undo.feed_state(ctx.input(|input| input.time), &(selection, text.clone()));
+    state.set_undoer(undo);
+    state.cursor.set_char_range(Some(selection));
+    egui::TextEdit::store_state(ctx, id, state);
+    ctx.memory_mut(|memory| memory.request_focus(id));
+    true
+}
+
+/// Inline markers cannot close after whitespace and most apply one line at a
+/// time. Monospace can span lines, so it needs only one pair of delimiters.
+fn composer_format_spans(
+    text: &str,
+    start: usize,
+    end: usize,
+    format: ComposerFormat,
+) -> Vec<(usize, usize)> {
+    let chars: Vec<char> = text.chars().collect();
+    let trim = |from: usize, to: usize| {
+        let lead = chars[from..to].iter().position(|c| !c.is_whitespace())?;
+        let trail = chars[from..to].iter().rposition(|c| !c.is_whitespace())?;
+        Some((from + lead, from + trail + 1))
+    };
+    if format == ComposerFormat::Monospace {
+        return trim(start, end).into_iter().collect();
+    }
+    let mut from = start;
+    let mut spans = Vec::new();
+    for line in chars[start..end].split(|c| *c == '\n') {
+        spans.extend(trim(from, from + line.len()));
+        from += line.len() + 1;
+    }
+    spans
+}
 
 /// WhatsApp mention id and display name.
 #[derive(Clone, Debug, PartialEq)]

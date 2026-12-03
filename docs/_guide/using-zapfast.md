@@ -981,16 +981,22 @@ remove it. Pick a date, hour and minute, write the message, and click
 when you save it and sends to each chosen destination from the account that
 created the schedule.
 
+Use the icons above the message field to format text. Select text for bold,
+italic, strikethrough, monospace, or inline code, or click a button and type
+between the inserted markers. The list and quote buttons format the current
+line or all lines touched by the selection.
+
 Enable **Repeat message** and set an interval in minutes, hours, days, weeks or
 months for recurring sends. Daily, weekly and monthly schedules follow local
 calendar time. If a month is shorter than the selected day, its occurrence uses
 the last day of that month. Each destination has its own history and series.
 
-The table shows each destination, message, schedule and status. Cancel a
-pending message or use **Cancel series** to stop a destination's repetitions.
+**Scheduled messages** shows each destination, message, schedule and status.
+Choose **Cancel** for a pending message or **Cancel series** to stop a
+destination's repetitions, then confirm.
 When the app reconnects after missing a scheduled send, it sends the pending
 occurrence and resumes at the next future interval. An unconfirmed result
-stops that series and remains in the table.
+stops that series and remains in the history.
 
 ## Labels
 

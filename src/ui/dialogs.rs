@@ -20,11 +20,16 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         .fill(palette.overlay)
         .stroke(Stroke::new(1.0, palette.outline))
         .corner_radius(CornerRadius::same(theme::RADIUS + 4))
-        .inner_margin(Margin::same(if matches!(dialog, Dialog::Forward { .. }) {
-            12
-        } else {
-            22
-        }))
+        .inner_margin(Margin::same(
+            if matches!(
+                dialog,
+                Dialog::Forward { .. } | Dialog::ConfirmCancelSchedule(_)
+            ) {
+                12
+            } else {
+                22
+            },
+        ))
         .shadow(palette.modal_shadow());
     let response = egui::Modal::new(modal_id())
         .frame(frame)
@@ -48,6 +53,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                     380.0
                 }
                 Dialog::ConfirmClearChat(_) => 380.0,
+                Dialog::ConfirmCancelSchedule(_) => {
+                    380.0_f32.min((ui.ctx().content_rect().width() - 44.0).max(1.0))
+                }
                 Dialog::ExportChat { .. } => {
                     380.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(180.0))
                 }
@@ -106,6 +114,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmLockChat(id) => confirm_lock_chat(app, ui, &id),
                 Dialog::ConfirmDeleteChat(id) => confirm_delete_chat(app, ui, &id),
                 Dialog::ConfirmClearChat(id) => confirm_clear_chat(app, ui, &id),
+                Dialog::ConfirmCancelSchedule(id) => {
+                    egui::ScrollArea::vertical()
+                        .max_height((ui.ctx().content_rect().height() - 44.0).max(1.0))
+                        .show(ui, |ui| super::schedule::confirm_cancel(app, ui, id));
+                }
                 Dialog::ExportChat {
                     chat,
                     include_media,

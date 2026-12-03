@@ -3,21 +3,23 @@
 use std::borrow::Cow;
 use std::num::NonZeroU32;
 
-use egui::{Align, Frame, Layout, Margin, Rect, Ui, pos2, vec2};
+use egui::{Align, Frame, Layout, Margin, Rect, RichText, Stroke, TextStyle, Ui, pos2, vec2};
+use egui_extras::{Column, TableBuilder};
 use jiff::civil::{Date, Time};
-use shadcn_egui::components::{
-    badge::{Badge, BadgeVariant},
-    button::{Button, ButtonSize, ButtonVariant},
-    card::{Card, CardSize},
-};
 
 use crate::app::App;
 use crate::i18n::{Locale, gettext};
-use crate::model::{Action, ChatKind, Page, RepeatUnit, ScheduleRepeat, ScheduleStatus};
+use crate::model::{
+    Action, ChatKind, ComposerFormat, Page, RepeatUnit, ScheduleRepeat, ScheduleStatus,
+    ScheduledText,
+};
 use crate::theme::{self, Icon, Palette};
 use crate::util::{self, now, schedule_stamp, schedule_time, search_key, search_matches};
 
 use super::{calendar, widgets};
+
+const STATUS_COLUMN_WIDTH: f32 = 122.0;
+const RECORDS_TABLE_MIN_WIDTH: f32 = 720.0;
 
 fn portuguese(locale: Locale) -> bool {
     matches!(
@@ -42,7 +44,8 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
     let palette = app.palette;
     let locale = app.locale;
     let panel = ui.max_rect();
-    let width = (panel.width() - 36.0).clamp(0.0, 820.0);
+    let inset = if panel.width() < 440.0 { 12.0 } else { 18.0 };
+    let width = (panel.width() - 2.0 * inset).clamp(0.0, 820.0);
     let column = Rect::from_min_size(
         pos2(panel.center().x - width / 2.0, panel.top() + 16.0),
         vec2(width, (panel.height() - 16.0).max(0.0)),
@@ -74,11 +77,17 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
                         {
                             app.actions.push(Action::Open(Page::Chats));
                         }
-                        theme::text(ui, title(locale), theme::bold(24.0), palette.text);
+                        ui.vertical(|ui| {
+                            ui.set_max_width((ui.available_width() - room.right).max(1.0));
+                            ui.add(
+                                egui::Label::new(RichText::new(title(locale)).heading().strong())
+                                    .wrap(),
+                            );
+                        });
                     });
-                    ui.add_space(18.0);
+                    ui.add_space(12.0);
                     form(app, ui, &palette);
-                    ui.add_space(22.0);
+                    ui.add_space(16.0);
                     records(app, ui);
                     ui.add_space(16.0);
                 },
@@ -94,51 +103,192 @@ fn form(app: &mut App, ui: &mut Ui, palette: &Palette) {
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.label(text(locale, "Recipients", "Destinatários"));
+            ui.strong(text(locale, "Recipients", "Destinatários"));
             recipients(app, ui, palette);
-            ui.add_space(10.0);
-            ui.columns(2, |columns| {
-                columns[0].label(text(locale, "Date", "Data"));
-                date_picker(&mut columns[0], palette, locale, &mut app.schedule_draft.date);
-                columns[1].label(text(locale, "Time", "Horário"));
-                time_picker(&mut columns[1], palette, locale, &mut app.schedule_draft.time);
-            });
-            ui.add_space(10.0);
-            recurrence(ui, palette, locale, &mut app.schedule_draft.repeat);
-            ui.add_space(10.0);
-            ui.label(text(locale, "Message", "Mensagem"));
-            ui.add(
-                egui::TextEdit::multiline(&mut app.schedule_draft.text)
-                    .background_color(palette.panel)
-                    .desired_width(ui.available_width())
-                    .desired_rows(3),
-            );
-
-            let draft = &app.schedule_draft;
-            let saving = draft.saving;
-            let valid_time = schedule_time(draft.date, draft.time).is_some_and(|at| at > now());
-            let can_save = !app.backend.is_offline()
-                && !draft.recipients.is_empty()
-                && !draft.text.trim().is_empty()
-                && valid_time;
-            let note = if draft.date.is_some() && draft.time.is_some() && !valid_time {
-                text(locale, "Choose a valid future date and time.", "Selecione uma data e um horário futuros válidos.")
+            ui.add_space(12.0);
+            let offline = app.backend.is_offline();
+            let draft = &mut app.schedule_draft;
+            if ui.available_width() >= 320.0 {
+                ui.columns(2, |columns| {
+                    date_picker(&mut columns[0], palette, locale, &mut draft.date);
+                    time_picker(&mut columns[1], palette, locale, &mut draft.time);
+                });
             } else {
-                text(locale, "Uses this computer’s time zone. If 4zap is offline at that time, the message waits for the next connection.", "Usa o fuso horário deste computador. Se o 4zap estiver desconectado no horário, a mensagem aguarda a próxima conexão.")
-            };
-            theme::paragraph(ui, note, theme::regular(12.5), palette.secondary);
-            ui.add_space(6.0);
-            ui.add_enabled_ui(can_save && !saving, |ui| {
-                let label = if saving {
-                    text(locale, "Saving…", "Salvando…")
-                } else {
-                    text(locale, "Schedule", "Agendar")
-                };
-                if theme::soft_button(ui, palette, Some(Icon::Calendar), &label, true).clicked() {
+                date_picker(ui, palette, locale, &mut draft.date);
+                time_picker(ui, palette, locale, &mut draft.time);
+            }
+            let valid_time = schedule_time(draft.date, draft.time).is_some_and(|at| at > now());
+            let invalid_time = draft.date.is_some() && draft.time.is_some() && !valid_time;
+            if invalid_time {
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    text(locale, "Choose a valid future date and time.", "Selecione uma data e um horário futuros válidos."),
+                );
+            }
+            ui.add_space(10.0);
+            recurrence(ui, palette, locale, &mut draft.repeat);
+            ui.add_space(12.0);
+            let label = ui.strong(text(locale, "Message", "Mensagem"));
+            message_editor(ui, palette, locale, &mut draft.text).labelled_by(label.id);
+
+            let saving = draft.saving;
+            let has_recipients = !draft.recipients.is_empty();
+            let has_message = !draft.text.trim().is_empty();
+            let can_save = !offline && has_recipients && has_message && valid_time;
+            ui.add_space(8.0);
+            let note = text(
+                locale,
+                "Uses this computer’s time zone. If 4zap is offline at that time, the message waits for the next connection.",
+                "Usa o fuso horário deste computador. Se o 4zap estiver desconectado no horário, a mensagem aguarda a próxima conexão.",
+            );
+            ui.vertical(|ui| {
+                ui.set_max_width(ui.available_width().min(520.0));
+                ui.label(RichText::new(note).small().color(palette.secondary));
+            });
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(4.0);
+            let footer = |ui: &mut Ui| {
+                let label = text(locale, "Schedule", "Agendar");
+                if ui
+                    .add_enabled_ui(can_save && !saving, |ui| {
+                        theme::pill_button(ui, palette, &label, can_save)
+                    })
+                    .inner
+                    .clicked()
+                {
                     app.actions.push(Action::ScheduleText);
                 }
-            });
+                let hint = if saving {
+                    ui.spinner();
+                    Some(text(locale, "Saving…", "Salvando…"))
+                } else if offline {
+                    Some(text(locale, "Connect to WhatsApp to schedule a message.", "Conecte-se ao WhatsApp para agendar uma mensagem."))
+                } else if !has_recipients {
+                    Some(text(locale, "Choose at least one recipient.", "Escolha pelo menos um destinatário."))
+                } else if !valid_time && !invalid_time {
+                    Some(text(locale, "Choose a date and time.", "Escolha a data e o horário."))
+                } else if !has_message && !invalid_time {
+                    Some(text(locale, "Write a message.", "Escreva uma mensagem."))
+                } else {
+                    None
+                };
+                if let Some(hint) = hint {
+                    ui.add(egui::Label::new(RichText::new(hint).small().color(palette.secondary)).wrap());
+                }
+            };
+            if ui.available_width() >= 440.0 {
+                ui.horizontal(footer);
+            } else {
+                ui.vertical(footer);
+            }
         });
+}
+
+fn message_editor(
+    ui: &mut Ui,
+    palette: &Palette,
+    locale: Locale,
+    draft: &mut String,
+) -> egui::Response {
+    use ComposerFormat::*;
+    use egui::text::{CCursor, CCursorRange};
+
+    let id = ui.make_persistent_id("scheduled-message");
+    let buttons = [
+        (Bold, Icon::Bold, text(locale, "Bold", "Negrito")),
+        (Italic, Icon::Italic, text(locale, "Italic", "Itálico")),
+        (
+            Strikethrough,
+            Icon::Strikethrough,
+            text(locale, "Strikethrough", "Tachado"),
+        ),
+        (
+            Monospace,
+            Icon::Monospace,
+            text(locale, "Monospace", "Monoespaçado"),
+        ),
+        (
+            InlineCode,
+            Icon::Code,
+            text(locale, "Inline code", "Código inline"),
+        ),
+        (
+            BulletedList,
+            Icon::List,
+            text(locale, "Bulleted list", "Marcadores"),
+        ),
+        (
+            NumberedList,
+            Icon::ListOrdered,
+            text(locale, "Numbered list", "Lista numerada"),
+        ),
+        (Quote, Icon::Quote, text(locale, "Quote", "Citação")),
+    ];
+    let mut chosen = None;
+    let editor = Frame::new()
+        .fill(palette.panel)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(6)
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            Frame::new()
+                .fill(palette.surface)
+                .corner_radius(egui::CornerRadius {
+                    nw: 5,
+                    ne: 5,
+                    ..Default::default()
+                })
+                .inner_margin(Margin::symmetric(5, 4))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
+                    ui.horizontal_wrapped(|ui| {
+                        for (format, icon, label) in buttons {
+                            let button = theme::icon_button(
+                                ui,
+                                icon,
+                                16.0,
+                                palette.text,
+                                palette.accent,
+                                &label,
+                            );
+                            theme::focus_outline(ui, button.id, button.rect, 5.0);
+                            if button.clicked() {
+                                chosen = Some(format);
+                            }
+                        }
+                    });
+                });
+            ui.add(egui::Separator::default().spacing(1.0));
+            egui::TextEdit::multiline(draft)
+                .id(id)
+                .frame(Frame::new().inner_margin(Margin::symmetric(8, 6)))
+                .desired_width(ui.available_width())
+                .desired_rows(3)
+                .show(ui)
+        })
+        .inner;
+
+    // The editor collapses its selection when focus moves to the toolbar.
+    let selection_id = id.with("format-selection");
+    let selection = ui.ctx().data_mut(|data| {
+        if let Some(selection) = editor.cursor_range {
+            data.insert_temp(selection_id, selection);
+            Some(selection)
+        } else if draft.is_empty() {
+            data.remove::<CCursorRange>(selection_id);
+            None
+        } else {
+            data.get_temp::<CCursorRange>(selection_id)
+        }
+    });
+    if let Some(format) = chosen {
+        let selection =
+            selection.unwrap_or_else(|| CCursorRange::one(CCursor::new(draft.chars().count())));
+        crate::markup::format_editor(ui.ctx(), id, draft, format, selection);
+    }
+    editor.response.response
 }
 
 fn picker_button(ui: &mut Ui, palette: &Palette, icon: Icon, label: &str) -> egui::Response {
@@ -147,7 +297,7 @@ fn picker_button(ui: &mut Ui, palette: &Palette, icon: Icon, label: &str) -> egu
             .min_size(vec2(ui.available_width(), 32.0))
             .fill(palette.panel)
             .corner_radius(6)
-            .truncate(),
+            .wrap(),
     );
     theme::reveal_focus(&response);
     theme::focus_outline(ui, response.id, response.rect, 6.0);
@@ -155,6 +305,7 @@ fn picker_button(ui: &mut Ui, palette: &Palette, icon: Icon, label: &str) -> egu
 }
 
 fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Option<Date>) {
+    let heading = ui.strong(text(locale, "Date", "Data"));
     let label = chosen.map_or_else(
         || text(locale, "Select date", "Selecionar data").into_owned(),
         |date| {
@@ -165,7 +316,7 @@ fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Opti
             }
         },
     );
-    let button = picker_button(ui, palette, Icon::Calendar, &label);
+    let button = picker_button(ui, palette, Icon::Calendar, &label).labelled_by(heading.id);
     let today = util::today();
     let id = button.id.with("month");
     if button.clicked() {
@@ -224,11 +375,21 @@ fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Opti
                 ui.ctx().data_mut(|data| data.insert_temp(id, next));
             }
             ui.add_space(5.0);
-            if let Some(day) =
-                calendar::month_grid(ui, palette, locale, "schedule-day", month, *chosen, |day| {
-                    day >= today
+            let day = egui::ScrollArea::vertical()
+                .max_height((ui.ctx().content_rect().height() - 76.0).max(32.0))
+                .show(ui, |ui| {
+                    calendar::month_grid(
+                        ui,
+                        palette,
+                        locale,
+                        "schedule-day",
+                        month,
+                        *chosen,
+                        |day| day >= today,
+                    )
                 })
-            {
+                .inner;
+            if let Some(day) = day {
                 *chosen = Some(day);
                 ui.close();
             }
@@ -236,11 +397,12 @@ fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Opti
 }
 
 fn time_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Option<Time>) {
+    let heading = ui.strong(text(locale, "Time", "Horário"));
     let label = chosen.map_or_else(
         || text(locale, "Select time", "Selecionar horário").into_owned(),
         |time| format!("{:02}:{:02}", time.hour(), time.minute()),
     );
-    let button = picker_button(ui, palette, Icon::Clock, &label);
+    let button = picker_button(ui, palette, Icon::Clock, &label).labelled_by(heading.id);
     let opened = button.clicked();
     let id = button.id.with("time");
     if opened {
@@ -284,7 +446,7 @@ fn time_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Opti
 fn time_options(ui: &mut Ui, id: &'static str, chosen: &mut i8, count: i8, opened: bool) {
     egui::ScrollArea::vertical()
         .id_salt(id)
-        .max_height(162.0)
+        .max_height((ui.ctx().content_rect().height() - 94.0).clamp(32.0, 162.0))
         .auto_shrink([false, false])
         .show(ui, |ui| {
             for value in 0..count {
@@ -388,7 +550,13 @@ fn recipients(app: &mut App, ui: &mut Ui, palette: &Palette) {
                         } else {
                             app.chat_title_of(id)
                         };
-                        if theme::soft_button(ui, palette, Some(Icon::X), &name, true)
+                        let remove_button = ui.add(
+                            egui::Button::image_and_text(Icon::X.image(palette.text, 14.0), name)
+                                .selected(true)
+                                .wrap(),
+                        );
+                        theme::reveal_focus(&remove_button);
+                        if remove_button
                             .on_hover_text(text(locale, "Remove recipient", "Remover destinatário"))
                             .clicked()
                         {
@@ -415,11 +583,12 @@ fn recipients(app: &mut App, ui: &mut Ui, palette: &Palette) {
     if let Some(index) = remove {
         app.schedule_draft.recipients.remove(index);
     }
-    let width = button.rect.width();
+    let frame = widgets::menu_frame(palette);
+    let width = (button.rect.width() - frame.total_margin().sum().x).max(1.0);
     egui::Popup::menu(&button)
         .id(popup_id)
         .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .frame(widgets::menu_frame(palette))
+        .frame(frame)
         .width(width)
         .show(|ui| {
             let search = ui.add(
@@ -465,7 +634,7 @@ fn recipients(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 ui.label(text(locale, "No results", "Nenhum resultado"));
             }
             egui::ScrollArea::vertical()
-                .max_height(240.0)
+                .max_height((ui.ctx().content_rect().height() - 72.0).clamp(32.0, 240.0))
                 .show(ui, |ui| {
                     for (id, name) in choices {
                         let index = app
@@ -473,9 +642,8 @@ fn recipients(app: &mut App, ui: &mut Ui, palette: &Palette) {
                             .recipients
                             .iter()
                             .position(|chosen| chosen == &id);
-                        let row = egui::Button::selectable(index.is_some(), name)
-                            .min_size(vec2(ui.available_width(), 28.0));
-                        if ui.add(row).clicked() {
+                        let mut selected = index.is_some();
+                        if ui.checkbox(&mut selected, name).changed() {
                             match index {
                                 Some(index) => {
                                     app.schedule_draft.recipients.remove(index);
@@ -491,12 +659,7 @@ fn recipients(app: &mut App, ui: &mut Ui, palette: &Palette) {
 fn records(app: &mut App, ui: &mut Ui) {
     let locale = app.locale;
     let palette = app.palette;
-    theme::text(
-        ui,
-        text(locale, "Scheduled messages", "Mensagens agendadas"),
-        theme::bold(18.0),
-        palette.text,
-    );
+    ui.heading(text(locale, "Scheduled messages", "Mensagens agendadas"));
     ui.add_space(8.0);
     let rows: Vec<_> = app
         .scheduled_texts
@@ -517,13 +680,37 @@ fn records(app: &mut App, ui: &mut Ui) {
         return;
     }
     let mut cancel = None;
-    Card::new().size(CardSize::Sm).show(ui, |ui| {
-        let message_width = (ui.available_width() - 547.0).clamp(135.0, 235.0);
-        egui::ScrollArea::horizontal()
-            .id_salt("scheduled-records-scroll")
-            .auto_shrink([false, true])
-            .show(ui, |ui| {
-                use egui_extras::{Column, TableBuilder};
+    Frame::new()
+        .fill(palette.panel)
+        .stroke(Stroke::new(1.0, palette.outline))
+        .corner_radius(12.0)
+        .inner_margin(Margin::same(12))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if ui.available_width() < RECORDS_TABLE_MIN_WIDTH {
+                for (index, &row) in rows.iter().enumerate() {
+                    if index > 0 {
+                        ui.add_space(3.0);
+                        ui.separator();
+                        ui.add_space(3.0);
+                    }
+                    ui.push_id(row.id, |ui| {
+                        ui.strong(app.chat_title_of(&row.chat));
+                        bounded_text(ui, &row.text, ui.available_width(), 2);
+                        ui.label(schedule_stamp(row.at, portuguese(locale)));
+                        if let Some(repeat) = row.repeat {
+                            ui.label(RichText::new(repeat_description(locale, repeat)).small());
+                        }
+                        ui.horizontal_wrapped(|ui| {
+                            status_badge(ui, &palette, locale, row.status);
+                            if cancel_button(ui, &palette, locale, row) {
+                                cancel = Some(row.id);
+                            }
+                        });
+                    });
+                }
+            } else {
+                let message_width = (ui.available_width() - 560.0).min(235.0);
                 ui.visuals_mut().faint_bg_color = palette.surface;
                 ui.spacing_mut().item_spacing = vec2(12.0, 3.0);
                 TableBuilder::new(ui)
@@ -534,7 +721,7 @@ fn records(app: &mut App, ui: &mut Ui) {
                     .column(Column::exact(130.0).clip(true))
                     .column(Column::exact(message_width).clip(true))
                     .column(Column::exact(137.0).clip(true))
-                    .column(Column::exact(122.0).clip(true))
+                    .column(Column::exact(STATUS_COLUMN_WIDTH).clip(true))
                     .column(Column::exact(110.0).clip(true))
                     .header(32.0, |mut header| {
                         for label in [
@@ -552,76 +739,188 @@ fn records(app: &mut App, ui: &mut Ui) {
                     .body(|body| {
                         body.rows(47.0, rows.len(), |mut table_row| {
                             let row = rows[table_row.index()];
-                            table_row
-                                .col(|ui| bounded_text(ui, &app.chat_title_of(&row.chat), 130.0));
-                            table_row.col(|ui| bounded_text(ui, &row.text, message_width));
                             table_row.col(|ui| {
-                                ui.vertical(|ui| {
-                                    ui.label(schedule_stamp(row.at, portuguese(locale)));
-                                    if let Some(repeat) = row.repeat {
-                                        let count = repeat.every.get();
-                                        let unit = repeat_unit(locale, repeat.unit, count == 1)
-                                            .to_lowercase();
-                                        let each = text(locale, "Every", "A cada");
-                                        theme::text(
-                                            ui,
-                                            format!("{each} {count} {unit}"),
-                                            theme::regular(11.5),
-                                            palette.secondary,
-                                        );
-                                    }
-                                });
+                                bounded_text(ui, &app.chat_title_of(&row.chat), 130.0, 1)
                             });
-                            table_row.col(|ui| status_badge(ui, locale, row.status));
+                            table_row.col(|ui| bounded_text(ui, &row.text, message_width, 1));
                             table_row.col(|ui| {
-                                if row.status == ScheduleStatus::Pending {
-                                    let label = if row.repeat.is_some() {
-                                        text(locale, "Cancel series", "Cancelar série")
-                                    } else {
-                                        text(locale, "Cancel", "Cancelar")
-                                    };
-                                    if ui
-                                        .add(
-                                            Button::new(label)
-                                                .variant(ButtonVariant::Outline)
-                                                .size(ButtonSize::Sm),
-                                        )
-                                        .clicked()
-                                    {
-                                        cancel = Some(row.id);
-                                    }
+                                let stamp = schedule_stamp(row.at, portuguese(locale));
+                                if let Some(repeat) = row.repeat {
+                                    let font = theme::regular(11.5);
+                                    let height = ui.text_style_height(&egui::TextStyle::Body)
+                                        + ui.spacing().item_spacing.y
+                                        + ui.fonts_mut(|fonts| fonts.row_height(&font));
+                                    ui.allocate_ui_with_layout(
+                                        vec2(ui.available_width(), height),
+                                        Layout::top_down(Align::Min),
+                                        |ui| {
+                                            ui.label(stamp);
+                                            theme::text(
+                                                ui,
+                                                repeat_description(locale, repeat),
+                                                font,
+                                                palette.secondary,
+                                            );
+                                        },
+                                    );
+                                } else {
+                                    ui.label(stamp);
+                                }
+                            });
+                            table_row.col(|ui| {
+                                ui.allocate_ui_with_layout(
+                                    vec2(ui.available_width(), 22.0),
+                                    Layout::left_to_right(Align::Center),
+                                    |ui| status_badge(ui, &palette, locale, row.status),
+                                );
+                            });
+                            table_row.col(|ui| {
+                                if cancel_button(ui, &palette, locale, row) {
+                                    cancel = Some(row.id);
                                 }
                             });
                         });
                     });
-            });
-    });
+            }
+        });
     if let Some(id) = cancel {
-        app.actions.push(Action::CancelSchedule(id));
+        app.actions.push(Action::ConfirmCancelSchedule(id));
     }
 }
 
-fn status_badge(ui: &mut Ui, locale: Locale, status: ScheduleStatus) {
-    let (label, variant) = match status {
-        ScheduleStatus::Pending => (text(locale, "Pending", "Pendente"), BadgeVariant::Outline),
-        ScheduleStatus::Sending => (text(locale, "Sending", "Enviando"), BadgeVariant::Secondary),
-        ScheduleStatus::Sent => (text(locale, "Sent", "Enviada"), BadgeVariant::Default),
-        ScheduleStatus::Failed => (text(locale, "Failed", "Falhou"), BadgeVariant::Destructive),
-        ScheduleStatus::Cancelled => (
-            text(locale, "Cancelled", "Cancelada"),
-            BadgeVariant::Secondary,
-        ),
-        ScheduleStatus::Unconfirmed => (
-            text(locale, "Unconfirmed", "Sem confirmação"),
-            BadgeVariant::Outline,
-        ),
-    };
-    ui.add(Badge::new(label).variant(variant));
+fn repeat_description(locale: Locale, repeat: ScheduleRepeat) -> String {
+    let count = repeat.every.get();
+    let unit = repeat_unit(locale, repeat.unit, count == 1).to_lowercase();
+    let each = text(locale, "Every", "A cada");
+    format!("{each} {count} {unit}")
 }
 
-fn bounded_text(ui: &mut Ui, text: &str, width: f32) {
+fn cancel_button(ui: &mut Ui, palette: &Palette, locale: Locale, row: &ScheduledText) -> bool {
+    if row.status != ScheduleStatus::Pending {
+        return false;
+    }
+    let label = if row.repeat.is_some() {
+        text(locale, "Cancel series", "Cancelar série")
+    } else {
+        text(locale, "Cancel", "Cancelar")
+    };
+    let button = ui.add(
+        egui::Button::new(RichText::new(label).small())
+            .stroke(Stroke::new(1.0, palette.outline))
+            .corner_radius(6)
+            .min_size(vec2(0.0, 26.0))
+            .wrap(),
+    );
+    theme::reveal_focus(&button);
+    theme::focus_outline(ui, button.id, button.rect, 6.0);
+    button.clicked()
+}
+
+pub(super) fn confirm_cancel(app: &mut App, ui: &mut Ui, id: i64) {
+    let Some(row) = app.scheduled_texts.iter().find(|row| {
+        row.id == id
+            && row.status == ScheduleStatus::Pending
+            && !app.chat(&row.chat).is_some_and(|chat| chat.locked)
+    }) else {
+        app.actions.push(Action::CloseDialog);
+        return;
+    };
+    let locale = app.locale;
+    let (title, body, button) = if row.repeat.is_some() {
+        (
+            text(locale, "Cancel this series?", "Cancelar esta série?"),
+            text(
+                locale,
+                "Future messages in this series will no longer be sent.",
+                "Os próximos envios desta série serão cancelados.",
+            ),
+            text(locale, "Cancel series", "Cancelar série"),
+        )
+    } else {
+        (
+            text(
+                locale,
+                "Cancel this scheduled message?",
+                "Cancelar esta mensagem agendada?",
+            ),
+            text(
+                locale,
+                "The scheduled message will not be sent.",
+                "O envio desta mensagem será cancelado.",
+            ),
+            text(locale, "Cancel scheduled message", "Cancelar envio"),
+        )
+    };
+    ui.heading(title);
+    ui.strong(app.chat_title_of(&row.chat));
+    ui.label(body);
+    ui.add_space(6.0);
+    let buttons = |ui: &mut Ui| {
+        let keep = text(locale, "Keep schedule", "Manter agendamento");
+        if theme::pill_button(ui, &app.palette, &keep, false).clicked() {
+            app.actions.push(Action::CloseDialog);
+        }
+        let fill = app.palette.danger;
+        let foreground = if theme::contrast(fill, egui::Color32::WHITE) >= 4.5 {
+            egui::Color32::WHITE
+        } else {
+            egui::Color32::BLACK
+        };
+        let confirm = ui.add(
+            egui::Button::new(RichText::new(button.as_ref()).color(foreground).strong())
+                .fill(fill)
+                .min_size(vec2(0.0, 32.0))
+                .wrap(),
+        );
+        theme::reveal_focus(&confirm);
+        theme::focus_outline(ui, confirm.id, confirm.rect, 6.0);
+        #[cfg(any(test, feature = "demo"))]
+        super::focus::name_button(ui.ctx(), &button, confirm.id);
+        if confirm.clicked() {
+            app.actions.push(Action::CancelSchedule(id));
+            app.actions.push(Action::CloseDialog);
+        }
+    };
+    if ui.available_width() >= 330.0 {
+        ui.horizontal(buttons);
+    } else {
+        ui.vertical(buttons);
+    }
+}
+
+fn status_badge(ui: &mut Ui, palette: &Palette, locale: Locale, status: ScheduleStatus) {
+    let (label, color) = match status {
+        ScheduleStatus::Pending => (text(locale, "Pending", "Pendente"), palette.text),
+        ScheduleStatus::Sending => (text(locale, "Sending", "Enviando"), palette.secondary),
+        ScheduleStatus::Sent => (text(locale, "Sent", "Enviada"), palette.accent),
+        ScheduleStatus::Failed => (text(locale, "Failed", "Falhou"), palette.danger),
+        ScheduleStatus::Cancelled => (text(locale, "Cancelled", "Cancelada"), palette.secondary),
+        ScheduleStatus::Unconfirmed => (
+            text(locale, "Unconfirmed", "Sem confirmação"),
+            palette.warning,
+        ),
+    };
+    let fill = theme::blend(palette.panel, color, 0.12);
+    let foreground = theme::readable_on(fill, color, palette.text, 4.5);
+    Frame::new()
+        .fill(fill)
+        .corner_radius(6.0)
+        .inner_margin(Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.add(egui::Label::new(RichText::new(label).small().color(foreground)).wrap());
+        });
+}
+
+fn bounded_text(ui: &mut Ui, text: &str, width: f32, rows: usize) {
     let color = ui.visuals().text_color();
-    let line = super::widgets::line(ui, text, theme::regular(13.0), color, width, 1);
+    let line = super::widgets::line(
+        ui,
+        text,
+        TextStyle::Body.resolve(ui.style()),
+        color,
+        width,
+        rows,
+    );
     let (rect, response) = ui.allocate_exact_size(vec2(width, line.size().y), egui::Sense::hover());
     if ui.is_rect_visible(rect) {
         line.paint(ui, rect.min, color);
@@ -641,9 +940,18 @@ mod tests {
         events: Vec<Event>,
         draw: &mut impl FnMut(&mut Ui),
     ) -> Vec<egui::epaint::ClippedShape> {
+        frame_at(ctx, vec2(460.0, 450.0), events, draw)
+    }
+
+    fn frame_at(
+        ctx: &Context,
+        size: egui::Vec2,
+        events: Vec<Event>,
+        draw: &mut impl FnMut(&mut Ui),
+    ) -> Vec<egui::epaint::ClippedShape> {
         let mut output = ctx.run_ui(
             egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(460.0, 450.0))),
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)),
                 events,
                 ..Default::default()
             },
@@ -682,6 +990,196 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn portuguese_status_badges_fit_the_table_column() {
+        let ctx = Context::default();
+        let palette = Palette::dark();
+        let statuses = [
+            (ScheduleStatus::Pending, "Pendente"),
+            (ScheduleStatus::Sending, "Enviando"),
+            (ScheduleStatus::Sent, "Enviada"),
+            (ScheduleStatus::Failed, "Falhou"),
+            (ScheduleStatus::Cancelled, "Cancelada"),
+            (ScheduleStatus::Unconfirmed, "Sem confirmação"),
+        ];
+        let shapes = frame(&ctx, Vec::new(), &mut |ui| {
+            ui.set_width(STATUS_COLUMN_WIDTH);
+            for (status, _) in statuses {
+                status_badge(ui, &palette, Locale::PortugueseBrazil, status);
+            }
+            assert_eq!(ui.min_rect().width(), STATUS_COLUMN_WIDTH);
+        });
+        assert!(
+            shapes
+                .iter()
+                .all(|shape| !matches!(&shape.shape, Shape::Text(text) if text.galley.elided))
+        );
+        for (_, label) in statuses {
+            assert_eq!(labels(&shapes, label).len(), 1);
+        }
+    }
+
+    #[test]
+    fn dates_align_with_the_middle_of_single_and_recurring_rows() {
+        use crate::model::{Chat, ScheduledText};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(
+            crate::paths::AppDirs::under(dir.path()),
+            crate::settings::Settings::default(),
+        );
+        app.locale = Locale::PortugueseBrazil;
+        for (id, name, at, repeat) in [
+            (
+                1,
+                "Ada Lovelace",
+                1_800_000_000,
+                Some(ScheduleRepeat {
+                    every: NonZeroU32::MIN,
+                    unit: RepeatUnit::Weeks,
+                }),
+            ),
+            (2, "Grace Hopper", 1_800_086_400, None),
+        ] {
+            let chat = format!("1555000222{id}@s.whatsapp.net");
+            app.chats.push(Chat::new(chat.clone(), name.into()));
+            app.scheduled_texts.push(ScheduledText {
+                id,
+                chat,
+                text: "Hello".into(),
+                at,
+                status: ScheduleStatus::Pending,
+                repeat,
+            });
+        }
+        let recurring_stamp = schedule_stamp(app.scheduled_texts[0].at, true);
+        let single_stamp = schedule_stamp(app.scheduled_texts[1].at, true);
+        let shapes = frame_at(
+            &Context::default(),
+            vec2(820.0, 450.0),
+            Vec::new(),
+            &mut |ui| {
+                records(&mut app, ui);
+            },
+        );
+        let center_y = |label: &str| labels(&shapes, label)[0].y;
+        let recurring_center = (center_y(&recurring_stamp) + center_y("A cada 1 semana")) / 2.0;
+        assert!((recurring_center - center_y("Ada Lovelace")).abs() <= 1.5);
+        assert!((center_y(&single_stamp) - center_y("Grace Hopper")).abs() <= 1.0);
+    }
+
+    #[test]
+    fn compact_records_keep_the_status_and_cancel_action_visible_at_zoom() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(
+            crate::paths::AppDirs::under(dir.path()),
+            crate::settings::Settings::default(),
+        );
+        app.locale = Locale::PortugueseBrazil;
+        let chat = "15550002222@s.whatsapp.net".to_owned();
+        app.chats
+            .push(crate::model::Chat::new(chat.clone(), "Ada Lovelace".into()));
+        app.scheduled_texts.push(ScheduledText {
+            id: 1,
+            chat,
+            text: "Olá!".into(),
+            at: 1_800_000_000,
+            status: ScheduleStatus::Pending,
+            repeat: Some(ScheduleRepeat {
+                every: NonZeroU32::MIN,
+                unit: RepeatUnit::Weeks,
+            }),
+        });
+        let ctx = Context::default();
+        ctx.set_zoom_factor(1.5);
+        let shapes = frame_at(&ctx, vec2(400.0, 300.0), Vec::new(), &mut |ui| {
+            ui.set_width(180.0);
+            records(&mut app, ui);
+            assert!(ui.min_rect().width() <= 181.0);
+        });
+        for label in [
+            "Ada Lovelace",
+            "Olá!",
+            "A cada 1 semana",
+            "Pendente",
+            "Cancelar série",
+        ] {
+            assert_eq!(labels(&shapes, label).len(), 1, "{label}");
+        }
+    }
+
+    #[test]
+    fn the_form_fits_its_column_at_zoom_and_leaves_room_for_history() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(
+            crate::paths::AppDirs::under(dir.path()),
+            crate::settings::Settings::default(),
+        );
+        app.locale = Locale::PortugueseBrazil;
+        let ctx = Context::default();
+        ctx.set_zoom_factor(1.5);
+        frame_at(&ctx, vec2(400.0, 300.0), Vec::new(), &mut |ui| {
+            ui.set_width(180.0);
+            form(&mut app, ui, &Palette::light());
+            assert!(ui.min_rect().width() <= 181.0, "{:?}", ui.min_rect());
+        });
+        frame_at(
+            &Context::default(),
+            vec2(820.0, 900.0),
+            Vec::new(),
+            &mut |ui| {
+                form(&mut app, ui, &Palette::light());
+                assert!(ui.min_rect().height() < 600.0, "{:?}", ui.min_rect());
+            },
+        );
+    }
+
+    #[test]
+    fn formatting_buttons_apply_whatsapp_markup_to_the_selection() {
+        use egui::text::{CCursor, CCursorRange};
+
+        for (button, selection, expected) in [
+            ("Negrito", 0..3, "*Olá*\nCafé\nFim"),
+            ("Itálico", 0..3, "_Olá_\nCafé\nFim"),
+            ("Tachado", 0..3, "~Olá~\nCafé\nFim"),
+            ("Monoespaçado", 0..3, "```Olá```\nCafé\nFim"),
+            ("Código inline", 0..3, "`Olá`\nCafé\nFim"),
+            ("Código inline", 3..3, "Olá``\nCafé\nFim"),
+            ("Marcadores", 1..9, "- Olá\n- Café\nFim"),
+            ("Lista numerada", 1..9, "1. Olá\n2. Café\nFim"),
+            ("Citação", 6..6, "Olá\n> Café\nFim"),
+        ] {
+            let ctx = Context::default();
+            let draft = std::cell::RefCell::new("Olá\nCafé\nFim".to_owned());
+            let id = std::cell::Cell::new(egui::Id::NULL);
+            let mut draw = |ui: &mut Ui| {
+                id.set(ui.make_persistent_id("scheduled-message"));
+                message_editor(
+                    ui,
+                    &Palette::dark(),
+                    Locale::PortugueseBrazil,
+                    &mut draft.borrow_mut(),
+                );
+            };
+            let shapes = frame(&ctx, Vec::new(), &mut draw);
+            let mut state = egui::TextEdit::load_state(&ctx, id.get()).unwrap();
+            state.cursor.set_char_range(Some(CCursorRange::two(
+                CCursor::new(selection.start),
+                CCursor::new(selection.end),
+            )));
+            state.store(&ctx, id.get());
+            ctx.memory_mut(|memory| memory.request_focus(id.get()));
+            frame(&ctx, Vec::new(), &mut draw);
+            let button_id = super::super::focus::named_button(&ctx, button).unwrap();
+            let button_rect = ctx.read_response(button_id).unwrap().rect;
+            assert!(button_rect.bottom() <= ctx.read_response(id.get()).unwrap().rect.top());
+            assert!(labels(&shapes, button).is_empty());
+            click(&ctx, button_rect.center(), &mut draw);
+            assert_eq!(*draft.borrow(), expected);
+            assert!(ctx.memory(|memory| memory.has_focus(id.get())));
+        }
     }
 
     #[test]

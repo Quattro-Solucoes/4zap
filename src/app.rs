@@ -7593,6 +7593,11 @@ impl App {
                     self.schedule_draft.saving = true;
                 }
             }
+            Action::ConfirmCancelSchedule(id) => {
+                if self.page == Page::Scheduled {
+                    self.dialog = Some(Dialog::ConfirmCancelSchedule(id));
+                }
+            }
             Action::CancelSchedule(id) => {
                 if self.page == Page::Scheduled {
                     self.backend.send(Command::CancelSchedule(id));
@@ -11686,51 +11691,19 @@ impl App {
         {
             return;
         }
-        let spans = composer_format_spans(&self.composer, start, end, format);
-        let (Some(first), Some(last)) = (spans.first(), spans.last()) else {
-            return;
-        };
-        let marker = format.marker();
-        let selected = (
-            first.0 + marker.len(),
-            last.1 + marker.len() * (2 * spans.len() - 1),
-        );
-        let byte = |at| {
-            self.composer
-                .char_indices()
-                .nth(at)
-                .map_or(self.composer.len(), |(byte, _)| byte)
-        };
-        let bytes: Vec<(usize, usize)> = spans
-            .iter()
-            .map(|&(from, to)| (byte(from), byte(to)))
-            .collect();
-        let id = egui::Id::unique("composer-text");
-        let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
-        let original = egui::text::CCursorRange::two(
+        let selection = egui::text::CCursorRange::two(
             egui::text::CCursor::new(start),
             egui::text::CCursor::new(end),
         );
-        let mut undo = state.undoer();
-        undo.add_undo(&(original, self.composer.clone()));
-        // From the end, so each insertion leaves the offsets before it valid.
-        for &(from, to) in bytes.iter().rev() {
-            self.composer.insert_str(to, marker);
-            self.composer.insert_str(from, marker);
+        if !crate::markup::format_editor(
+            ctx,
+            egui::Id::unique("composer-text"),
+            &mut self.composer,
+            format,
+            selection,
+        ) {
+            return;
         }
-        let range = egui::text::CCursorRange::two(
-            egui::text::CCursor::new(selected.0),
-            egui::text::CCursor::new(selected.1),
-        );
-        // Feeding the edited state clears redos left by an earlier Undo.
-        undo.feed_state(
-            ctx.input(|input| input.time),
-            &(range, self.composer.clone()),
-        );
-        state.set_undoer(undo);
-        state.cursor.set_char_range(Some(range));
-        egui::TextEdit::store_state(ctx, id, state);
-        ctx.memory_mut(|memory| memory.request_focus(id));
         self.emoji_start = None;
         self.mention_start = None;
         self.focus_composer = true;
@@ -12683,35 +12656,6 @@ fn notification_eligible(chat: &Chat, now: i64, message_at: i64) -> bool {
 
 mod calls;
 pub use calls::CallPerson;
-
-/// The character ranges of `text` to wrap in `format`'s markers for a
-/// selection. Markup does not close a marker after a space and reads one line
-/// at a time, so each range stops short of the whitespace at its edges, and a
-/// selection over several lines gets a range per line that has text. Monospace
-/// is one range, since its marker is not limited to a line on the phone.
-fn composer_format_spans(
-    text: &str,
-    start: usize,
-    end: usize,
-    format: crate::model::ComposerFormat,
-) -> Vec<(usize, usize)> {
-    let chars: Vec<char> = text.chars().collect();
-    let trim = |from: usize, to: usize| {
-        let lead = chars[from..to].iter().position(|c| !c.is_whitespace())?;
-        let trail = chars[from..to].iter().rposition(|c| !c.is_whitespace())?;
-        Some((from + lead, from + trail + 1))
-    };
-    if matches!(format, crate::model::ComposerFormat::Monospace) {
-        return trim(start, end).into_iter().collect();
-    }
-    let mut from = start;
-    let mut spans = Vec::new();
-    for line in chars[start..end].split(|c| *c == '\n') {
-        spans.extend(trim(from, from + line.len()));
-        from += line.len() + 1;
-    }
-    spans
-}
 
 #[cfg(test)]
 mod tests {

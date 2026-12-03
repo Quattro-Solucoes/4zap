@@ -2476,13 +2476,17 @@ pub struct StickerPack {
     pub local: bool,
 }
 
-/// Markup offered for selected composer text.
+/// WhatsApp formatting offered by the message editors.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ComposerFormat {
     Bold,
     Italic,
     Strikethrough,
     Monospace,
+    InlineCode,
+    BulletedList,
+    NumberedList,
+    Quote,
 }
 
 impl ComposerFormat {
@@ -2492,6 +2496,10 @@ impl ComposerFormat {
             Self::Italic => "_",
             Self::Strikethrough => "~",
             Self::Monospace => "```",
+            Self::InlineCode => "`",
+            Self::BulletedList => "- ",
+            Self::NumberedList => "1. ",
+            Self::Quote => "> ",
         }
     }
 }
@@ -2555,6 +2563,7 @@ pub struct InfoPanel {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
+    ConfirmCancelSchedule(i64),
     Shortcuts,
     About,
     ConfirmUnlink,
@@ -2797,6 +2806,7 @@ pub fn forward_limit(frequently_forwarded: bool) -> usize {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     ScheduleText,
+    ConfirmCancelSchedule(i64),
     CancelSchedule(i64),
     FetchBlocklist,
     SetBlocked {

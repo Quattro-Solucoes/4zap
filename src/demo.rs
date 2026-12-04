@@ -3908,10 +3908,76 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 labels_sample(app);
                 app.dialog = Some(Dialog::Labels);
             }
-            "scheduled" => {
-                use crate::model::{ScheduleStatus, ScheduledText};
+            "scheduled"
+            | "scheduled-recipients"
+            | "scheduled-history"
+            | "scheduled-pagination"
+            | "scheduled-attachments"
+            | "scheduled-location"
+            | "scheduled-template"
+            | "scheduled-picker"
+            | "scheduled-poll" => {
+                use crate::model::{
+                    ScheduleAttachment, ScheduleStatus, ScheduledFile, ScheduledText,
+                };
                 app.page = Page::Scheduled;
+                app.schedule_draft.refresh_suggested_time();
+                app.schedule_history_filters = Default::default();
+                app.schedule_history_pagination = Default::default();
+                if part == "scheduled-history" {
+                    let minute = crate::util::now().div_euclid(60) * 60;
+                    app.schedule_history_filters.period = Some((minute - 86_400, minute + 86_400));
+                    app.schedule_history_filters.status = Some(ScheduleStatus::Pending);
+                }
                 app.schedule_draft.recipients = vec![SAMPLES[0].id.into(), SAMPLES[1].id.into()];
+                match part {
+                    "scheduled-attachments" => {
+                        app.schedule_draft.attachment = Some(ScheduleAttachment::Files(vec![
+                            ScheduledFile {
+                                path: "workshop.jpg".into(),
+                                document: false,
+                            },
+                            ScheduledFile {
+                                path: "agenda.pdf".into(),
+                                document: true,
+                            },
+                        ]));
+                        app.schedule_draft.text = "See you tomorrow!".into();
+                    }
+                    "scheduled-location" => {
+                        app.location_draft = "-23.55052, -46.63331".into();
+                        app.dialog = Some(Dialog::ScheduleLocation);
+                    }
+                    "scheduled-template" => {
+                        app.schedule_template.loaded = true;
+                        app.schedule_template.config = crate::schedule_template::ScheduleTemplate {
+                            url: "https://api.exemplo.com/pedido/42".into(),
+                            body: "Olá, {{cliente.nome}}! Seu pedido {{pedido}} está pronto."
+                                .into(),
+                        };
+                        app.schedule_template.result =
+                            Some(Ok("Olá, Ana! Seu pedido 42 está pronto.".into()));
+                        app.dialog = Some(Dialog::ScheduleTemplate);
+                    }
+                    "scheduled-picker" => {
+                        app.schedule_draft.text = "See you tomorrow!".into();
+                        app.picker = Some(crate::model::PickerTab::Emoji);
+                    }
+                    "scheduled-poll" => {
+                        app.poll_draft = crate::model::PollDraft {
+                            question: "When should we meet?".into(),
+                            options: vec!["Morning".into(), "Afternoon".into()],
+                            multiple: false,
+                        };
+                        app.dialog = Some(Dialog::SchedulePoll);
+                    }
+                    _ => {}
+                }
+                if part == "scheduled-recipients" {
+                    app.dialog = Some(Dialog::ScheduleRecipients(
+                        app.schedule_draft.recipients.clone(),
+                    ));
+                }
                 app.schedule_draft.repeat = Some(crate::model::ScheduleRepeat {
                     every: std::num::NonZeroU32::new(2).unwrap(),
                     unit: crate::model::RepeatUnit::Weeks,
@@ -3937,6 +4003,20 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                         repeat: None,
                     },
                 ];
+                if part == "scheduled-pagination" {
+                    let now = crate::util::now();
+                    app.schedule_draft.recipients.clear();
+                    app.schedule_draft.repeat = None;
+                    app.scheduled_texts = (1..=101)
+                        .map(|id| {
+                            let mut row = app.scheduled_texts[(id % 2) as usize].clone();
+                            row.id = id;
+                            row.at = now - 60 * id;
+                            row
+                        })
+                        .collect();
+                    app.schedule_history_pagination.page = 4;
+                }
             }
             "chat-search" => chat_search_sample(app, "engine"),
             // Right-to-left previews with emoji.
@@ -9680,6 +9760,15 @@ mod tests {
         }
         for page in [
             "scheduled",
+            "scheduled-recipients",
+            "scheduled-recipients,light",
+            "scheduled-history",
+            "scheduled-pagination",
+            "scheduled-attachments",
+            "scheduled-location",
+            "scheduled-template",
+            "scheduled-picker",
+            "scheduled-poll",
             "export-chat",
             "export-chat,light",
             "export-chat-progress",
@@ -26828,6 +26917,43 @@ mod rail_tests {
         (app, ctx)
     }
 
+    #[test]
+    fn the_profile_name_prefix_switch_updates_the_account() {
+        let (mut app, ctx) = open("settings-search=Put my name before messages", false);
+        app.locale = crate::i18n::Locale::PortugueseBrazil;
+        ctx.enable_accesskit();
+        let size = egui::vec2(1180.0, 780.0);
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ui| app.frame_ui(ui),
+        );
+        output.textures_delta.clear();
+        let bounds = output
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::CheckBox
+                    && node.label() == Some("Exibir meu nome antes da mensagem")
+            })
+            .and_then(|(_, node)| node.bounds())
+            .expect("the Account setting has a labeled switch");
+        let center = egui::pos2(
+            ((bounds.x0 + bounds.x1) / 2.0) as f32,
+            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        );
+        assert!(!app.account().settings.prepend_profile_name);
+        click(&mut app, &ctx, size.x, center);
+        assert!(app.account().settings.prepend_profile_name);
+        click(&mut app, &ctx, size.x, center);
+        assert!(!app.account().settings.prepend_profile_name);
+    }
+
     fn recorded(ctx: &egui::Context, id: egui::Id) -> Option<egui::Rect> {
         ctx.data(|data| data.get_temp::<egui::Rect>(id))
     }
@@ -27489,14 +27615,37 @@ mod rail_tests {
         assert!(!Destination::Labels.lit(&app));
     }
 
+    fn scroll_to_schedule_history(app: &mut App, ctx: &egui::Context) {
+        frame(
+            app,
+            ctx,
+            1180.0,
+            vec![
+                egui::Event::PointerMoved(egui::pos2(900.0, 740.0)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -400.0),
+                    modifiers: egui::Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                },
+            ],
+        );
+        for _ in 0..20 {
+            frame(app, ctx, 1180.0, Vec::new());
+        }
+    }
+
     #[test]
     fn the_calendar_opens_scheduled_messages_and_escape_returns_to_chats() {
         let (mut app, ctx) = open("scheduled", false);
         let size = egui::vec2(1180.0, 780.0);
         assert!(Destination::Scheduled.lit(&app));
+        scroll_to_schedule_history(&mut app, &ctx);
         let drawn = frame_at(&mut app, &ctx, size, Vec::new());
-        assert!(drawn.iter().any(|text| text == "Pending"));
-        assert!(drawn.iter().any(|text| text == "Sent"));
+        for label in ["Select period", "All statuses", "Pending", "Sent"] {
+            assert!(drawn.iter().any(|text| text == label), "{label}");
+        }
         frame(&mut app, &ctx, 1180.0, vec![escape()]);
         assert_eq!(app.page, Page::Chats);
         frame(&mut app, &ctx, 1180.0, Vec::new());
@@ -27506,9 +27655,309 @@ mod rail_tests {
     }
 
     #[test]
+    fn choosing_rich_content_only_queues_a_send_when_the_schedule_is_saved() {
+        use crate::backend::{Backend, Command, Event};
+        use crate::model::{ScheduleAttachment, ScheduledFile};
+
+        let (mut app, ctx) = open("scheduled", false);
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let mut schedule_commands = || {
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .filter(|command| {
+                    matches!(
+                        command,
+                        Command::PickScheduledFiles { .. }
+                            | Command::ScheduleText { .. }
+                            | Command::SendText { .. }
+                            | Command::SendFiles { .. }
+                            | Command::SendLocation { .. }
+                            | Command::CreatePoll { .. }
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let size = egui::vec2(1180.0, 780.0);
+        let drawn = frame_at(&mut app, &ctx, size, Vec::new());
+        for label in ["Files", "Documents", "Location", "Poll"] {
+            assert!(drawn.iter().any(|text| text == label), "{label}");
+        }
+
+        app.actions
+            .push(Action::PickScheduleFiles { documents: true });
+        frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(matches!(
+            schedule_commands().as_slice(),
+            [Command::PickScheduledFiles { documents: true }]
+        ));
+        let file = ScheduledFile {
+            path: "agenda.pdf".into(),
+            document: true,
+        };
+        events
+            .send(Event::ScheduledFilesPicked(vec![file.clone()]))
+            .unwrap();
+        let drawn = frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(drawn.iter().any(|text| text.contains("agenda.pdf")));
+        assert!(schedule_commands().is_empty());
+        app.actions.push(Action::ScheduleText);
+        frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(
+            matches!(schedule_commands().as_slice(), [Command::ScheduleText {
+            attachment: Some(ScheduleAttachment::Files(files)), text, ..
+        }] if files.as_slice() == [file] && text.is_empty())
+        );
+
+        events.send(Event::ScheduleSaved(true)).unwrap();
+        frame_at(&mut app, &ctx, size, Vec::new());
+        app.schedule_draft.recipients = vec![SAMPLES[0].id.into()];
+        for attachment in [
+            ScheduleAttachment::Location(crate::geo::spot("-23.5, -46.6").unwrap()),
+            ScheduleAttachment::Poll(crate::model::PollDraft {
+                question: "When?".into(),
+                options: vec!["Today".into(), "Tomorrow".into()],
+                multiple: false,
+            }),
+        ] {
+            app.actions
+                .push(Action::SetScheduleAttachment(Some(attachment.clone())));
+            frame_at(&mut app, &ctx, size, Vec::new());
+            assert!(schedule_commands().is_empty());
+            app.actions.push(Action::ScheduleText);
+            frame_at(&mut app, &ctx, size, Vec::new());
+            assert!(
+                matches!(schedule_commands().as_slice(), [Command::ScheduleText {
+                attachment: Some(saved), text, ..
+            }] if saved == &attachment && text.is_empty())
+            );
+            events.send(Event::ScheduleSaved(false)).unwrap();
+            frame_at(&mut app, &ctx, size, Vec::new());
+        }
+    }
+
+    #[test]
+    fn scheduled_picker_edits_its_own_text_and_stages_stickers_and_gifs() {
+        use crate::backend::{Backend, Command, Event};
+        use crate::model::{PickerTab, ScheduleAttachment, StickerShelf};
+        use egui::text::{CCursor, CCursorRange};
+
+        let (mut app, ctx) = open("scheduled", false);
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        let mut outgoing = || {
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .filter(|command| {
+                    matches!(
+                        command,
+                        Command::ScheduleText { .. }
+                            | Command::SendSticker { .. }
+                            | Command::SendGif { .. }
+                            | Command::SendText { .. }
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        app.open_chat = Some(SAMPLES[0].id.into());
+        app.composer = "Conversation draft".into();
+        app.schedule_draft.text = "Olá!".into();
+        app.settings.recent_emoji = vec!["😀".into()];
+        let editor = crate::ui::schedule::editor_id(&app.account().id);
+        ctx.data_mut(|data| {
+            data.insert_temp(
+                editor.with("format-selection"),
+                CCursorRange::one(CCursor::new(3)),
+            )
+        });
+        let smile = app.picker_anchor.unwrap().center();
+        click(&mut app, &ctx, 1180.0, smile);
+        assert_eq!(app.picker, Some(PickerTab::Emoji));
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(app.schedule_draft.text, "Olá😀!");
+        assert_eq!(app.composer, "Conversation draft");
+
+        sticker_sample(&mut app, StickerShelf::Recent, "");
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        let sticker = recorded(&ctx, crate::ui::picker::first_tile_id())
+            .unwrap()
+            .center();
+        click(&mut app, &ctx, 1180.0, sticker);
+        assert!(matches!(
+            app.schedule_draft.attachment,
+            Some(ScheduleAttachment::Sticker(_))
+        ));
+        assert!(outgoing().is_empty());
+        app.actions.push(Action::ScheduleText);
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert!(matches!(
+            outgoing().as_slice(),
+            [Command::ScheduleText {
+                attachment: Some(ScheduleAttachment::Sticker(_)),
+                ..
+            }]
+        ));
+        events.send(Event::ScheduleSaved(true)).unwrap();
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert_eq!(app.schedule_draft.text, "Olá😀!");
+
+        app.schedule_draft.recipients = vec![SAMPLES[1].id.into()];
+        apply_flags(&mut app, Some("gifs"));
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        let gif = recorded(&ctx, crate::ui::picker::first_gif_tile_id())
+            .unwrap()
+            .center();
+        click(&mut app, &ctx, 1180.0, gif);
+        assert!(
+            matches!(&app.schedule_draft.attachment, Some(ScheduleAttachment::Gif(gif)) if gif.id == "demo0")
+        );
+        assert!(outgoing().is_empty());
+        app.actions.push(Action::ScheduleText);
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        assert!(matches!(outgoing().as_slice(), [Command::ScheduleText {
+            recipients, attachment: Some(ScheduleAttachment::Gif(_)), ..
+        }] if recipients == &[SAMPLES[1].id.to_owned()]));
+        assert_eq!(app.composer, "Conversation draft");
+    }
+
+    #[test]
+    fn scheduled_template_only_queues_the_reviewed_text_after_the_reader_applies_it() {
+        use crate::backend::{Backend, Command, Event};
+        use crate::schedule_template::ScheduleTemplate;
+
+        let (mut app, ctx) = open("scheduled", false);
+        let (backend, mut commands, events) = Backend::recording_with_events();
+        app.backend = backend;
+        app.schedule_draft.text = "Rascunho original".into();
+        let mut template_commands = || {
+            std::iter::from_fn(|| commands.try_recv().ok())
+                .filter(|command| {
+                    matches!(
+                        command,
+                        Command::LoadScheduleTemplate
+                            | Command::PreviewScheduleTemplate { .. }
+                            | Command::SaveScheduleTemplate(_)
+                            | Command::ScheduleText { .. }
+                            | Command::SendText { .. }
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let size = egui::vec2(1180.0, 780.0);
+        ctx.enable_accesskit();
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ui| app.frame_ui(ui),
+        );
+        output.textures_delta.clear();
+        let api = output
+            .platform_output
+            .accesskit_update
+            .unwrap()
+            .nodes
+            .into_iter()
+            .find(|(_, node)| {
+                node.role() == egui::accesskit::Role::Button && node.label() == Some("API")
+            })
+            .and_then(|(_, node)| node.bounds())
+            .expect("the form offers the API button");
+        click(
+            &mut app,
+            &ctx,
+            size.x,
+            egui::pos2(
+                ((api.x0 + api.x1) / 2.0) as f32,
+                ((api.y0 + api.y1) / 2.0) as f32,
+            ),
+        );
+        assert_eq!(app.dialog, Some(Dialog::ScheduleTemplate));
+        assert!(matches!(
+            template_commands().as_slice(),
+            [Command::LoadScheduleTemplate]
+        ));
+
+        let config = ScheduleTemplate {
+            url: "https://example.test/pedido".into(),
+            body: "Olá, {{nome}}!".into(),
+        };
+        events
+            .send(Event::ScheduleTemplateLoaded(Ok(config.clone())))
+            .unwrap();
+        frame_at(&mut app, &ctx, size, Vec::new());
+        let mut fetch = |app: &mut App| {
+            app.actions.push(Action::PreviewScheduleTemplate);
+            frame_at(app, &ctx, size, Vec::new());
+            let observed = template_commands();
+            let [
+                Command::PreviewScheduleTemplate {
+                    request,
+                    config: issued,
+                },
+            ] = observed.as_slice()
+            else {
+                panic!("expected one preview command");
+            };
+            assert_eq!(issued, &app.schedule_template.config);
+            *request
+        };
+        let previous = fetch(&mut app);
+        app.schedule_template.config.body.push('!');
+        app.schedule_template.invalidate();
+        let current = fetch(&mut app);
+        events
+            .send(Event::ScheduleTemplatePreview {
+                request: previous,
+                result: Ok("Prévia antiga".into()),
+            })
+            .unwrap();
+        frame_at(&mut app, &ctx, size, Vec::new());
+        assert_eq!(app.schedule_template.pending, Some(current));
+        assert!(app.schedule_template.result.is_none());
+
+        events
+            .send(Event::ScheduleTemplatePreview {
+                request: current,
+                result: Ok("Olá, Ana!!".into()),
+            })
+            .unwrap();
+        let drawn = frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(drawn.iter().any(|label| label.contains("Olá, Ana!!")));
+        assert!(drawn.iter().any(|label| label == "Use message"));
+        assert_eq!(app.schedule_draft.text, "Rascunho original");
+        assert!(template_commands().is_empty());
+
+        app.actions.push(Action::UseScheduleTemplate);
+        frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(
+            matches!(template_commands().as_slice(), [Command::SaveScheduleTemplate(saved)] if saved == &app.schedule_template.config)
+        );
+        assert!(app.dialog.is_none());
+        assert_eq!(app.schedule_draft.text, "Olá, Ana!!");
+        app.actions.push(Action::ScheduleText);
+        frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(
+            matches!(template_commands().as_slice(), [Command::ScheduleText { text, .. }] if text == "Olá, Ana!!")
+        );
+    }
+
+    #[test]
     fn cancelling_a_scheduled_series_requires_confirmation() {
         let (mut app, ctx) = open("scheduled", false);
         app.backend.record_demo_commands();
+        scroll_to_schedule_history(&mut app, &ctx);
         ctx.enable_accesskit();
         let output = ctx.run_ui(
             egui::RawInput {

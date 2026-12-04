@@ -54,10 +54,6 @@ const MESSAGES_BUBBLE_MARGIN: Margin = Margin {
 /// The side of a selecting row's check box, and the column that holds it.
 const SELECT_BOX: f32 = 18.0;
 const SELECT_GUTTER: f32 = SELECT_BOX + 14.0;
-/// Footer label on an outgoing message that failed to send.
-const NOT_SENT: &str = "Not sent";
-const NOT_SENT_HINT: &str =
-    "This message could not be sent, and 4zap will not retry it. Send it again yourself.";
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
     let Some(chat) = app.current_chat().cloned() else {
@@ -989,7 +985,7 @@ fn header(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> Rect {
                         let back_label = if app.page == crate::model::Page::Calls {
                             crate::i18n::gettext(app.locale, "Back to the calls").into_owned()
                         } else {
-                            "Back to chats".to_owned()
+                            crate::i18n::gettext(app.locale, "Back to chats").into_owned()
                         };
                         let back = theme::icon_button(
                             ui,
@@ -1062,10 +1058,15 @@ fn subtitle(app: &App, chat: &Chat) -> (String, Color32) {
                             .replace("{names}", &rest.join(", "))
                             .replace("{last}", last),
                     ),
-                    (_, [one]) => Some(format!("{one} is typing…")),
-                    (_, [rest @ .., last]) => {
-                        Some(format!("{} and {last} are typing…", rest.join(", ")))
-                    }
+                    (_, [one]) => Some(
+                        crate::i18n::gettext(app.locale, "{name} is typing…")
+                            .replace("{name}", one),
+                    ),
+                    (_, [rest @ .., last]) => Some(
+                        crate::i18n::gettext(app.locale, "{names} and {last} are typing…")
+                            .replace("{names}", &rest.join(", "))
+                            .replace("{last}", last),
+                    ),
                 }
             };
             [ChatActivity::Typing, ChatActivity::RecordingAudio]
@@ -1076,7 +1077,7 @@ fn subtitle(app: &App, chat: &Chat) -> (String, Color32) {
         } else if activity == ChatActivity::RecordingAudio {
             crate::i18n::gettext(app.locale, "recording audio…").into_owned()
         } else {
-            "typing…".to_owned()
+            crate::i18n::gettext(app.locale, "typing…").into_owned()
         };
         return (text, palette.accent);
     }
@@ -1084,7 +1085,7 @@ fn subtitle(app: &App, chat: &Chat) -> (String, Color32) {
         let names = app.participant_names(chat);
         return (
             if names.is_empty() {
-                "Group".to_owned()
+                crate::i18n::gettext(app.locale, "Group").into_owned()
             } else {
                 names
             },
@@ -1093,7 +1094,10 @@ fn subtitle(app: &App, chat: &Chat) -> (String, Color32) {
     }
     if let Some(presence) = app.presence.get(&chat.id) {
         if presence.online {
-            return ("online".to_owned(), palette.accent);
+            return (
+                crate::i18n::gettext(app.locale, "online").into_owned(),
+                palette.accent,
+            );
         }
         if let Some(seen) = presence.last_seen {
             return (crate::util::last_seen(app.locale, seen), palette.secondary);
@@ -1647,18 +1651,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                             palette.secondary,
                         );
                     } else {
-                        ui.horizontal(|ui| {
-                            let width = 230.0;
-                            ui.add_space((ui.available_width() - width).max(0.0) / 2.0);
-                            theme::text(ui, "Only", theme::regular(13.5), palette.secondary);
-                            theme::text(ui, "admins", theme::semibold(13.5), palette.accent);
-                            theme::text(
-                                ui,
-                                "can send messages",
-                                theme::regular(13.5),
-                                palette.secondary,
-                            );
-                        });
+                        theme::text(ui, crate::i18n::gettext(app.locale, "Only admins can send messages"),
+                            theme::regular(13.5), palette.secondary);
                     }
                     ui.add_space(8.0);
                 });
@@ -1701,7 +1695,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if theme::icon_button(
                                         ui, Icon::X, 16.0, palette.secondary, palette.text,
-                                        "Cancel reply (Esc)",
+                                        &crate::i18n::gettext(app.locale, "Cancel reply (Esc)"),
                                     ).clicked() {
                                         app.actions.push(Action::CancelReply);
                                     }
@@ -1842,7 +1836,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                             palette.secondary
                         },
                         palette.text,
-                        "Emoji, GIFs, and stickers",
+                        &crate::i18n::gettext(app.locale, "Emoji, GIFs, and stickers"),
                     )).tab_stop(Stop::Emoji);
                     app.picker_anchor = Some(smile.rect);
                     if smile.clicked() {
@@ -2011,7 +2005,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                                     ui.ctx().request_discard("composer height changed");
                                 }
                                 let response = output.response.response.clone().tab_stop(Stop::Composer);
-                                ui.ctx().accesskit_node_builder(response.id, |node| node.set_label("Message"));
+                                ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(crate::i18n::gettext(app.locale, "Message").into_owned()));
                                 let keyboard_menu = response.has_focus()
                                     && ui.input_mut(|input| super::keys::take_exact(input, Modifiers::SHIFT, Key::F10));
                                 let menu_id = egui::Popup::default_response_id(&response);
@@ -2156,7 +2150,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, chat: &Chat, review_send: Option<b
                         fill,
                         hover,
                         palette.secondary,
-                        "Record a voice message",
+                        &crate::i18n::gettext(app.locale, "Record a voice message"),
                     )
                     .tab_stop(Stop::Send)
                     .clicked()
@@ -2558,7 +2552,12 @@ fn edit_strip(app: &mut App, ui: &mut egui::Ui) {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
             theme::icon(ui, Icon::Pencil, 16.0, palette.accent);
-            theme::text(ui, "Editing message", theme::semibold(12.5), palette.accent);
+            theme::text(
+                ui,
+                crate::i18n::gettext(app.locale, "Editing message"),
+                theme::semibold(12.5),
+                palette.accent,
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::icon_button(
                     ui,
@@ -2566,7 +2565,7 @@ fn edit_strip(app: &mut App, ui: &mut egui::Ui) {
                     16.0,
                     palette.secondary,
                     palette.text,
-                    "Stop editing (Esc)",
+                    &crate::i18n::gettext(app.locale, "Stop editing (Esc)"),
                 )
                 .clicked()
                 {
@@ -2596,7 +2595,7 @@ fn reply_strip(app: &mut App, ui: &mut egui::Ui, quoted: &Message) {
                 ui.set_max_width((ui.available_width() - 40.0).max(0.0));
                 widgets::rich_text(
                     ui,
-                    &format!("Replying to {who}"),
+                    &crate::i18n::gettext(app.locale, "Replying to {name}").replace("{name}", &who),
                     theme::semibold(12.5),
                     palette.accent,
                 );
@@ -2609,7 +2608,7 @@ fn reply_strip(app: &mut App, ui: &mut egui::Ui, quoted: &Message) {
                     16.0,
                     palette.secondary,
                     palette.text,
-                    "Cancel reply (Esc)",
+                    &crate::i18n::gettext(app.locale, "Cancel reply (Esc)"),
                 )
                 .clicked()
                 {
@@ -4644,7 +4643,7 @@ fn messages(app: &mut App, ui: &mut egui::Ui, chat: &Chat, under: f32) {
             palette.overlay,
             palette.surface_hover,
             palette.text,
-            "Newest message",
+            &crate::i18n::gettext(app.locale, "Newest message"),
         )
         .clicked()
         {
@@ -4701,7 +4700,7 @@ fn top_of_history(
                 theme::spinner(ui, 16.0, palette.accent);
                 theme::text(
                     ui,
-                    "Loading older messages from your phone…",
+                    crate::i18n::ui_text(ui, "Loading older messages from your phone…"),
                     theme::regular(12.5),
                     palette.secondary,
                 );
@@ -4709,9 +4708,17 @@ fn top_of_history(
         } else if conversation.messages.is_empty() {
             ui.add_space(24.0);
             if conversation.fetching_phone {
-                widgets::chip(ui, palette, "Loading messages from your phone…");
+                widgets::chip(
+                    ui,
+                    palette,
+                    &crate::i18n::ui_text(ui, "Loading messages from your phone…"),
+                );
             } else {
-                widgets::chip(ui, palette, "No messages here yet");
+                widgets::chip(
+                    ui,
+                    palette,
+                    &crate::i18n::ui_text(ui, "No messages here yet"),
+                );
             }
         } else {
             ui.add_space(6.0);
@@ -5681,7 +5688,7 @@ fn speed_pill(
             egui::Role::Button,
             ui.is_enabled(),
             active,
-            format!("Playback speed {label}"),
+            crate::i18n::gettext(view.locale, "Playback speed {speed}").replace("{speed}", &label),
         )
     });
     theme::reveal_focus(&response);
@@ -6719,8 +6726,9 @@ const FORWARDED_HEIGHT: f32 = 15.0;
 /// [`paint_forwarded_label`] once the bubble's contents are measured.
 fn forwarded_label(ui: &mut egui::Ui, palette: &Palette) -> (Rect, std::sync::Arc<egui::Galley>) {
     let mut job = egui::text::LayoutJob::default();
+    let label = crate::i18n::ui_text(ui, "Forwarded");
     job.append(
-        "Forwarded",
+        &label,
         0.0,
         egui::TextFormat {
             font_id: theme::regular(12.5),
@@ -6733,7 +6741,7 @@ fn forwarded_label(ui: &mut egui::Ui, palette: &Palette) -> (Rect, std::sync::Ar
     let width = FORWARDED_ICON + FORWARDED_GAP + galley.size().x;
     let (reserved, response) =
         ui.allocate_exact_size(vec2(width, FORWARDED_HEIGHT), Sense::hover());
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, "Forwarded"));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &label));
     // Sit closer to what follows than the bubble's usual spacing.
     ui.add_space(-1.0);
     (reserved, galley)
@@ -6797,7 +6805,11 @@ fn footer_width(ui: &egui::Ui, message: &Message, starred: bool, pinned: bool) -
     let time = clock_width(ui, message);
     let edited = if message.edited {
         ui.painter()
-            .layout_no_wrap("edited".to_owned(), font, Color32::WHITE)
+            .layout_no_wrap(
+                crate::i18n::ui_text(ui, "edited").into_owned(),
+                font,
+                Color32::WHITE,
+            )
             .size()
             .x
             + 4.0
@@ -6806,7 +6818,11 @@ fn footer_width(ui: &egui::Ui, message: &Message, starred: bool, pinned: bool) -
     };
     let not_sent = if not_sent(message) {
         ui.painter()
-            .layout_no_wrap(NOT_SENT.to_owned(), theme::medium(11.0), Color32::WHITE)
+            .layout_no_wrap(
+                crate::i18n::ui_text(ui, "Not sent").into_owned(),
+                theme::medium(11.0),
+                Color32::WHITE,
+            )
             .size()
             .x
             + 6.0
@@ -6896,8 +6912,11 @@ fn footer_over_picture(
         ui.painter()
             .layout_no_wrap(crate::util::clock(message.timestamp), font, Color32::WHITE);
     let failed = not_sent(message).then(|| {
-        ui.painter()
-            .layout_no_wrap(NOT_SENT.to_owned(), theme::medium(11.0), Color32::WHITE)
+        ui.painter().layout_no_wrap(
+            crate::i18n::ui_text(ui, "Not sent").into_owned(),
+            theme::medium(11.0),
+            Color32::WHITE,
+        )
     });
     let tick_width = if message.from_me { 19.0 } else { 0.0 };
     let marks =
@@ -6952,8 +6971,12 @@ fn footer_over_picture(
             ui.scope_id().with(("not-sent", &message.id)),
             Sense::hover(),
         );
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, NOT_SENT_HINT));
-        response.on_hover_text(NOT_SENT_HINT);
+        let hint = crate::i18n::ui_text(
+            ui,
+            "This message could not be sent, and 4zap will not retry it. Send it again yourself.",
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &hint));
+        response.on_hover_text(hint);
     }
     if pinned {
         x -= FOOTER_MARK_SLOT;
@@ -7052,15 +7075,21 @@ fn footer(
         palette.secondary,
     );
     let edited = message.edited.then(|| {
-        ui.painter()
-            .layout_no_wrap("edited".to_owned(), font, palette.dim)
+        ui.painter().layout_no_wrap(
+            crate::i18n::ui_text(ui, "edited").into_owned(),
+            font,
+            palette.dim,
+        )
     });
     // A red dot alone does not say what went wrong or what to do. The word
     // uses the text colour: the danger red on an outgoing bubble is too faint
     // to read, and the red icon beside it already carries the alarm.
     let failed = not_sent(message).then(|| {
-        ui.painter()
-            .layout_no_wrap(NOT_SENT.to_owned(), theme::medium(11.0), palette.text)
+        ui.painter().layout_no_wrap(
+            crate::i18n::ui_text(ui, "Not sent").into_owned(),
+            theme::medium(11.0),
+            palette.text,
+        )
     });
     let tick_width = if message.from_me { 19.0 } else { 0.0 };
     let width = time.size().x
@@ -7135,8 +7164,12 @@ fn footer(
             ui.scope_id().with(("not-sent", &message.id)),
             Sense::hover(),
         );
-        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, NOT_SENT_HINT));
-        response.on_hover_text(NOT_SENT_HINT);
+        let hint = crate::i18n::ui_text(
+            ui,
+            "This message could not be sent, and 4zap will not retry it. Send it again yourself.",
+        );
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &hint));
+        response.on_hover_text(hint);
     }
     if starred {
         x -= FOOTER_MARK_SLOT;
@@ -8983,7 +9016,7 @@ fn content(
                 |ui| {
                     theme::text(
                         ui,
-                        "This message was deleted",
+                        crate::i18n::gettext(view.locale, "This message was deleted"),
                         theme::regular(13.5),
                         palette.secondary,
                     );
@@ -9452,15 +9485,19 @@ fn album_tile(
     let media = message.content.media()?;
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let kind = if matches!(message.content, Content::Image { .. }) {
-        "Photo"
+        crate::i18n::gettext(view.locale, "Photo")
     } else {
-        "Video"
+        crate::i18n::gettext(view.locale, "Video")
     };
     let state = match (&media.path, &media.state) {
-        (Some(_), _) => "Open".to_owned(),
-        (None, MediaState::Downloading) => "Downloading".to_owned(),
-        (None, MediaState::Failed(error)) => format!("Failed: {error}"),
-        (None, MediaState::Idle) => "Download".to_owned(),
+        (Some(_), _) => crate::i18n::gettext(view.locale, "Open").into_owned(),
+        (None, MediaState::Downloading) => {
+            crate::i18n::gettext(view.locale, "Downloading").into_owned()
+        }
+        (None, MediaState::Failed(error)) => {
+            crate::i18n::gettext(view.locale, "Failed: {error}").replace("{error}", error)
+        }
+        (None, MediaState::Idle) => crate::i18n::gettext(view.locale, "Download").into_owned(),
     };
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::Role::Button, true, format!("{kind}, {state}"))
@@ -9628,12 +9665,16 @@ fn carousel_picture(
     let size = vec2(width, width * 0.56);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let label = match (&media.path, &media.state) {
-        (Some(_), _) => "Open card image",
-        (None, MediaState::Failed(_)) => "Retry card image download",
-        (None, MediaState::Downloading) => "Downloading card image",
-        (None, MediaState::Idle) => "Download card image",
+        (Some(_), _) => crate::i18n::gettext(view.locale, "Open card image"),
+        (None, MediaState::Failed(_)) => {
+            crate::i18n::gettext(view.locale, "Retry card image download")
+        }
+        (None, MediaState::Downloading) => {
+            crate::i18n::gettext(view.locale, "Downloading card image")
+        }
+        (None, MediaState::Idle) => crate::i18n::gettext(view.locale, "Download card image"),
     };
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label));
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.as_ref()));
     // Tab can land on a card scrolled out of the carousel's viewport.
     theme::reveal_focus(&response);
     let visible = ui.is_rect_visible(rect);
@@ -11820,7 +11861,7 @@ fn voice_player(
                         fill,
                         hover,
                         palette.accent,
-                        "Download",
+                        &crate::i18n::gettext(view.locale, "Download"),
                     )
                     .clicked()
                     {
@@ -12113,7 +12154,7 @@ fn recording_strip(app: &mut App, ui: &mut egui::Ui) {
                 palette.surface,
                 palette.surface_hover,
                 palette.secondary,
-                "Discard",
+                &crate::i18n::gettext(app.locale, "Discard"),
             )
             .clicked()
             {

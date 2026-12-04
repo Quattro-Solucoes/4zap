@@ -1101,7 +1101,7 @@ pub struct PollVoter {
     pub choices: Vec<usize>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct PollDraft {
     pub question: String,
     pub options: Vec<String>,
@@ -2055,6 +2055,60 @@ pub enum ScheduleStatus {
     Unconfirmed,
 }
 
+impl ScheduleStatus {
+    pub const ALL: [Self; 6] = [
+        Self::Pending,
+        Self::Sending,
+        Self::Sent,
+        Self::Failed,
+        Self::Cancelled,
+        Self::Unconfirmed,
+    ];
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub struct ScheduleHistoryFilters {
+    /// The first and last minute of the period, as Unix seconds.
+    pub period: Option<(i64, i64)>,
+    pub status: Option<ScheduleStatus>,
+}
+
+impl ScheduleHistoryFilters {
+    pub(crate) fn matches(&self, row: &ScheduledText) -> bool {
+        self.status.is_none_or(|status| status == row.status)
+            && self
+                .period
+                .is_none_or(|(start, end)| (start..=end.saturating_add(59)).contains(&row.at))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ScheduleHistoryPagination {
+    pub(crate) page: usize,
+    pub(crate) rows_per_page: usize,
+}
+
+impl Default for ScheduleHistoryPagination {
+    fn default() -> Self {
+        Self {
+            page: 0,
+            rows_per_page: 25,
+        }
+    }
+}
+
+impl ScheduleHistoryPagination {
+    pub(crate) fn pages(self, total: usize) -> usize {
+        total.div_ceil(self.rows_per_page)
+    }
+
+    pub(crate) fn rows(&mut self, total: usize) -> std::ops::Range<usize> {
+        self.page = self.page.min(self.pages(total).saturating_sub(1));
+        let start = self.page * self.rows_per_page;
+        start..start.saturating_add(self.rows_per_page).min(total)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RepeatUnit {
     Minutes,
@@ -2100,6 +2154,41 @@ pub struct ScheduledText {
     pub repeat: Option<ScheduleRepeat>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScheduledFile {
+    pub path: std::path::PathBuf,
+    pub document: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScheduleAttachment {
+    Files(Vec<ScheduledFile>),
+    Location(crate::geo::Spot),
+    Poll(PollDraft),
+    Sticker(PathBuf),
+    Gif(Gif),
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum ScheduledContent {
+    File {
+        name: String,
+        mime: String,
+        document: bool,
+        caption: Option<String>,
+    },
+    Location {
+        latitude: f64,
+        longitude: f64,
+    },
+    Poll(PollDraft),
+    Sticker,
+    Gif {
+        width: u32,
+        height: u32,
+    },
+}
+
 #[derive(Default)]
 pub struct ScheduleDraft {
     pub recipients: Vec<ChatId>,
@@ -2107,8 +2196,32 @@ pub struct ScheduleDraft {
     pub text: String,
     pub date: Option<jiff::civil::Date>,
     pub time: Option<jiff::civil::Time>,
+    pub date_time_edited: bool,
     pub saving: bool,
     pub repeat: Option<ScheduleRepeat>,
+    pub attachment: Option<ScheduleAttachment>,
+    pub picking_files: bool,
+}
+
+impl ScheduleDraft {
+    pub(crate) fn can_use_picker(&self) -> bool {
+        !self.saving
+            && !self.picking_files
+            && matches!(self.attachment, None | Some(ScheduleAttachment::Files(_)))
+    }
+
+    pub(crate) fn has_message(&self) -> bool {
+        self.attachment.is_some() || !self.text.trim().is_empty()
+    }
+
+    pub(crate) fn refresh_suggested_time(&mut self) {
+        if !self.date_time_edited
+            && let Some((date, time)) = crate::util::suggested_schedule_time()
+        {
+            self.date = Some(date);
+            self.time = Some(time);
+        }
+    }
 }
 
 /// Which side of a call this account was on.
@@ -2563,6 +2676,10 @@ pub struct InfoPanel {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
+    ScheduleLocation,
+    SchedulePoll,
+    ScheduleTemplate,
+    ScheduleRecipients(Vec<ChatId>),
     ConfirmCancelSchedule(i64),
     Shortcuts,
     About,
@@ -2806,6 +2923,17 @@ pub fn forward_limit(frequently_forwarded: bool) -> usize {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     ScheduleText,
+    PreviewScheduleTemplate,
+    UseScheduleTemplate,
+    InsertScheduledEmoji(String),
+    PickScheduleFiles {
+        documents: bool,
+    },
+    RemoveScheduleFile(usize),
+    SetScheduleAttachment(Option<ScheduleAttachment>),
+    ToggleScheduleRecipient(ChatId),
+    ConfirmScheduleRecipients,
+    RemoveScheduleRecipient(ChatId),
     ConfirmCancelSchedule(i64),
     CancelSchedule(i64),
     FetchBlocklist,

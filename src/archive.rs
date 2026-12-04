@@ -24,6 +24,7 @@ pub use favorites::Favorite;
 mod labels;
 mod schedule;
 pub use labels::{DEFAULT_COLOR, LABEL_LIMIT, NAME_LIMIT};
+pub use schedule::SchedulePayload;
 mod pins;
 pub use pins::{Pinned, Pinner};
 mod polls;
@@ -3076,6 +3077,8 @@ impl Archive {
     pub fn clear(&self) -> Result<()> {
         let batch = Batch::begin(&self.connection)?;
         batch.execute("DELETE FROM scheduled_repeats", [])?;
+        batch.execute("DELETE FROM scheduled_payload_links", [])?;
+        batch.execute("DELETE FROM scheduled_payloads", [])?;
         batch.execute("DELETE FROM scheduled_texts", [])?;
         self.connection.execute_batch(
             "DELETE FROM poll_history; DELETE FROM poll_votes; DELETE FROM polls; DELETE FROM group_receipts; DELETE FROM edit_ids; DELETE FROM messages; DELETE FROM stars; DELETE FROM motion_clips; DELETE FROM chats; DELETE FROM chat_removals; DELETE FROM message_removals; DELETE FROM pending_message_removals; DELETE FROM contacts; DELETE FROM meta; DELETE FROM lids; DELETE FROM drafts; DELETE FROM local_chat_labels; DELETE FROM local_labels; DELETE FROM removed_recent_stickers; DELETE FROM favorite_stickers; DELETE FROM favorites; DELETE FROM favorite_changes;",

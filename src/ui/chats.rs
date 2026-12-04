@@ -176,7 +176,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                             18.0,
                             palette.secondary,
                             palette.text,
-                            "Back to chats",
+                            &crate::i18n::gettext(app.locale, "Back to chats"),
                         )
                         .tab_stop(Stop::Back)
                         .clicked()
@@ -197,7 +197,7 @@ fn header(app: &mut App, ui: &mut egui::Ui) {
                             18.0,
                             palette.secondary,
                             palette.text,
-                            "Back to chats",
+                            &crate::i18n::gettext(app.locale, "Back to chats"),
                         )
                         .tab_stop(Stop::Back)
                         .clicked()
@@ -392,7 +392,11 @@ fn header_button_row(app: &mut App, ui: &mut egui::Ui, buttons: &[HeaderButton],
                     HEADER_ICON,
                     palette.secondary,
                     palette.text,
-                    if macos { "New chat (⌘N)" } else { "New chat" },
+                    &if macos {
+                        crate::i18n::gettext(app.locale, "New chat (⌘N)")
+                    } else {
+                        crate::i18n::gettext(app.locale, "New chat")
+                    },
                 )
                 .tab_stop(Stop::NewChat)
                 .clicked()
@@ -511,7 +515,7 @@ fn macos_header(app: &mut App, ui: &mut egui::Ui) {
                         18.0,
                         palette.secondary,
                         palette.text,
-                        "Back to chats",
+                        &crate::i18n::gettext(app.locale, "Back to chats"),
                     )
                     .tab_stop(Stop::Back)
                     .clicked()
@@ -532,7 +536,7 @@ fn macos_header(app: &mut App, ui: &mut egui::Ui) {
                         18.0,
                         palette.secondary,
                         palette.text,
-                        "Back to chats",
+                        &crate::i18n::gettext(app.locale, "Back to chats"),
                     )
                     .tab_stop(Stop::Back)
                     .clicked()
@@ -648,11 +652,17 @@ fn filter_chips(app: &mut App, ui: &mut egui::Ui) {
                         .all(|chat| chat.muted(now));
                     chip.context_menu(|ui| {
                         let (icon, label) = if all_muted {
-                            (Icon::Bell, "Unmute all channels")
+                            (
+                                Icon::Bell,
+                                crate::i18n::gettext(app.locale, "Unmute all channels"),
+                            )
                         } else {
-                            (Icon::BellOff, "Mute all channels")
+                            (
+                                Icon::BellOff,
+                                crate::i18n::gettext(app.locale, "Mute all channels"),
+                            )
                         };
-                        if widgets::menu_item(ui, &palette, Some(icon), label) {
+                        if widgets::menu_item(ui, &palette, Some(icon), &label) {
                             app.actions.push(Action::MuteAllChannels(!all_muted));
                             ui.close();
                         }
@@ -935,32 +945,35 @@ fn list(app: &mut App, ui: &mut egui::Ui) {
     }
     let chats: Vec<Chat> = app.visible_chats().into_iter().cloned().collect();
     if chats.is_empty() {
-        // The favorites title is translated, so it is bound here: the tuple
-        // below borrows it for this frame, and every other arm stays a literal.
-        let favorites_title;
         let (title, body) = if app.show_archived {
-            ("Nothing archived", "Archived chats appear here.")
+            (
+                crate::i18n::gettext(app.locale, "Nothing archived"),
+                crate::i18n::gettext(app.locale, "Archived chats appear here."),
+            )
         } else if app.chat_filter != ChatFilter::All {
             let title = match app.chat_filter {
-                ChatFilter::Unread => "No unread chats",
-                ChatFilter::Private => "No private chats",
-                ChatFilter::Channels => "No channels",
-                ChatFilter::Favorites => {
-                    favorites_title = crate::i18n::gettext(app.locale, "No favorites yet");
-                    favorites_title.as_ref()
-                }
-                _ => "No groups",
+                ChatFilter::Unread => crate::i18n::gettext(app.locale, "No unread chats"),
+                ChatFilter::Private => crate::i18n::gettext(app.locale, "No private chats"),
+                ChatFilter::Channels => crate::i18n::gettext(app.locale, "No channels"),
+                ChatFilter::Favorites => crate::i18n::gettext(app.locale, "No favorites yet"),
+                _ => crate::i18n::gettext(app.locale, "No groups"),
             };
-            (title, "Choose All to see every chat.")
+            (
+                title,
+                crate::i18n::gettext(app.locale, "Choose All to see every chat."),
+            )
         } else if app.syncing {
-            ("Loading your chats", "Receiving history from your phone.")
+            (
+                crate::i18n::gettext(app.locale, "Loading your chats"),
+                crate::i18n::gettext(app.locale, "Receiving history from your phone."),
+            )
         } else {
             (
-                "No chats yet",
-                "Use New chat to message a contact or yourself.",
+                crate::i18n::gettext(app.locale, "No chats yet"),
+                crate::i18n::gettext(app.locale, "Use New chat to message a contact or yourself."),
             )
         };
-        widgets::empty_state(ui, &palette, Icon::MessageCircle, title, body);
+        widgets::empty_state(ui, &palette, Icon::MessageCircle, &title, &body);
         return;
     }
     // Rows touch: one clickable surface from top to bottom, no gaps or rules.
@@ -1133,8 +1146,11 @@ fn locked_list(app: &mut App, ui: &mut egui::Ui) {
             ui,
             &palette,
             Icon::LockOpen,
-            "No locked chats",
-            "Lock a chat from its context menu to hide it here.",
+            &crate::i18n::gettext(app.locale, "No locked chats"),
+            &crate::i18n::gettext(
+                app.locale,
+                "Lock a chat from its context menu to hide it here.",
+            ),
         );
         return;
     }
@@ -1206,8 +1222,8 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
             ui,
             &palette,
             Icon::Search,
-            "No results",
-            "Try another name, number, or message text.",
+            &crate::i18n::gettext(app.locale, "No results"),
+            &crate::i18n::gettext(app.locale, "Try another name, number, or message text."),
         );
         return;
     }
@@ -1217,7 +1233,7 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
         .auto_shrink([false, false])
         .show(ui, |ui| {
             if !chats.is_empty() {
-                section(ui, &palette, "Chats");
+                section(ui, &palette, &crate::i18n::gettext(app.locale, "Chats"));
                 for chat in &chats {
                     let reveal = ui.is_enabled()
                         && app.scroll_chat_into_view.as_deref() == Some(chat.id.as_str());
@@ -1240,7 +1256,7 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
                                 egui::WidgetInfo::labeled(
                                     egui::Role::Button,
                                     ui.is_enabled(),
-                                    unread_announcement(&title, chat),
+                                    unread_announcement(app.locale, &title, chat),
                                 )
                             });
                             // A screen reader can activate the node: open the
@@ -1261,13 +1277,13 @@ fn results(app: &mut App, ui: &mut egui::Ui) {
                 }
             }
             if !hits.is_empty() {
-                section(ui, &palette, "Messages");
+                section(ui, &palette, &crate::i18n::gettext(app.locale, "Messages"));
                 for hit in &hits {
                     ui.push_id(("hit", &hit.chat, &hit.id), |ui| hit_row(app, ui, hit));
                 }
             }
             if !contacts.is_empty() || offer_self {
-                section(ui, &palette, "Contacts");
+                section(ui, &palette, &crate::i18n::gettext(app.locale, "Contacts"));
                 if offer_self {
                     ui.push_id("self", |ui| self_row(app, ui));
                 }
@@ -1558,7 +1574,7 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
             egui::Role::Button,
             ui.is_enabled(),
             selected,
-            unread_announcement(&title, chat),
+            unread_announcement(app.locale, &title, chat),
         )
     });
     if ui.is_rect_visible(rect) {
@@ -1677,11 +1693,12 @@ fn row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response {
                 crate::i18n::gettext(app.locale, "{name} is recording audio…")
                     .replace("{name}", typing[0].1.trim_start_matches('~'))
             } else if chat.is_group() {
-                format!("{} is typing…", typing[0].1.trim_start_matches('~'))
+                crate::i18n::gettext(app.locale, "{name} is typing…")
+                    .replace("{name}", typing[0].1.trim_start_matches('~'))
             } else if recording {
                 crate::i18n::gettext(app.locale, "recording audio…").into_owned()
             } else {
-                "typing…".to_owned()
+                crate::i18n::gettext(app.locale, "typing…").into_owned()
             };
             widgets::line(
                 ui,
@@ -2090,7 +2107,7 @@ fn compact_row(app: &mut App, ui: &mut egui::Ui, chat: &Chat) -> egui::Response 
             egui::Role::Button,
             ui.is_enabled(),
             selected,
-            unread_announcement(&title, chat),
+            unread_announcement(app.locale, &title, chat),
         )
     });
     if ui.is_rect_visible(rect) {
@@ -2317,14 +2334,27 @@ fn context_menu(app: &mut App, ui: &mut egui::Ui, chat: &Chat, palette: &Palette
 
 /// What a screen reader reads out for a chat's unread state. A chat marked
 /// unread by hand has no count to read, so it must not announce zero.
-fn unread_announcement(title: &str, chat: &Chat) -> String {
-    if chat.marked_unread && chat.unread == 0 {
-        format!("{title}, unread")
+fn unread_announcement(locale: crate::i18n::Locale, title: &str, chat: &Chat) -> String {
+    let template = if chat.marked_unread && chat.unread == 0 {
+        crate::i18n::gettext(locale, "{title}, unread")
     } else if chat.unread > 0 && chat.unread_mention.is_some() {
-        format!("{title}, {} unread messages, mentioned you", chat.unread)
+        crate::i18n::ngettext(
+            locale,
+            "{title}, {count} unread message, mentioned you",
+            "{title}, {count} unread messages, mentioned you",
+            chat.unread,
+        )
     } else {
-        format!("{title}, {} unread messages", chat.unread)
-    }
+        crate::i18n::ngettext(
+            locale,
+            "{title}, {count} unread message",
+            "{title}, {count} unread messages",
+            chat.unread,
+        )
+    };
+    template
+        .replace("{count}", &chat.unread.to_string())
+        .replace("{title}", title)
 }
 
 /// A chat's own notification sound, overriding Settings for this chat.
@@ -2338,7 +2368,10 @@ fn sound_menu(app: &mut App, ui: &mut egui::Ui, palette: &Palette, chat: &Chat) 
     let sounds: [(Option<NotificationSound>, std::borrow::Cow<'static, str>); 5] = [
         (None, default_label),
         (Some(NotificationSound::Receive), "Pidgin".into()),
-        (Some(NotificationSound::Alert), "Pidgin alert".into()),
+        (
+            Some(NotificationSound::Alert),
+            crate::i18n::gettext(locale, "Pidgin alert"),
+        ),
         (Some(NotificationSound::System), system_label),
         (Some(NotificationSound::None), none_label),
     ];
@@ -2559,8 +2592,7 @@ mod tests {
         }
     }
 
-    fn click_clear_chat_in_the_list_menu(app: &mut App, chat: &Chat) {
-        let label = crate::i18n::gettext(app.locale, "Clear chat");
+    fn click_item_in_the_chat_list_menu(app: &mut App, chat: &Chat, label: &str) {
         let ctx = egui::Context::default();
         app.attach(&ctx);
         let mut frame = |events| {
@@ -2601,14 +2633,14 @@ mod tests {
         let position = shapes
             .iter()
             .find_map(|clipped| match &clipped.shape {
-                egui::Shape::Text(text) if text.galley.text() == label.as_ref() => {
+                egui::Shape::Text(text) if text.galley.text() == label => {
                     let position = text.visual_bounding_rect().center();
                     (clipped.clip_rect.contains(position) && menu.contains(position))
                         .then_some(position)
                 }
                 _ => None,
             })
-            .expect("the translated Clear chat item is visible in the chat menu");
+            .unwrap_or_else(|| panic!("{label:?} should be visible in the chat menu"));
         for pressed in [true, false] {
             frame(vec![
                 egui::Event::PointerMoved(position),
@@ -2633,7 +2665,8 @@ mod tests {
             app.link = crate::backend::LinkStatus::Connected;
             app.locale = locale;
 
-            click_clear_chat_in_the_list_menu(&mut app, &clicked);
+            let label = crate::i18n::gettext(locale, "Clear chat");
+            click_item_in_the_chat_list_menu(&mut app, &clicked, &label);
 
             // Only request confirmation for the clicked row: no clearing or navigation.
             assert_eq!(
@@ -2657,10 +2690,29 @@ mod tests {
         app.link = crate::backend::LinkStatus::Disconnected {
             reason: "fixture".into(),
         };
-        click_clear_chat_in_the_list_menu(&mut app, &clicked);
+        let label = crate::i18n::gettext(app.locale, "Clear chat");
+        click_item_in_the_chat_list_menu(&mut app, &clicked, &label);
 
         assert!(app.actions.is_empty(), "{:?}", app.actions);
         assert_eq!(app.open_chat.as_deref(), Some(open.id.as_str()));
+    }
+
+    #[test]
+    fn the_chat_menu_shows_lock_and_unlock_in_brazilian_portuguese() {
+        let directory = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(AppDirs::under(directory.path()), Settings::default());
+        app.locale = crate::i18n::Locale::PortugueseBrazil;
+        app.link = crate::backend::LinkStatus::Connected;
+        let mut chat = Chat::new("fixture@g.us".into(), "Grupo de teste".into());
+        click_item_in_the_chat_list_menu(&mut app, &chat, "Trancar conversa");
+        assert_eq!(
+            app.actions,
+            [Action::ShowDialog(Dialog::ConfirmLockChat(chat.id.clone()))]
+        );
+        app.actions.clear();
+        chat.locked = true;
+        click_item_in_the_chat_list_menu(&mut app, &chat, "Destrancar conversa");
+        assert_eq!(app.actions, [Action::SetLocked(chat.id, false)]);
     }
 
     #[test]

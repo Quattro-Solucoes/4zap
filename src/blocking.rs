@@ -33,7 +33,7 @@ pub(crate) fn localize_error(locale: crate::i18n::Locale, error: String) -> Stri
         "Unblock this contact to call them." => {
             crate::i18n::gettext(locale, "Unblock this contact to call them.").into_owned()
         }
-        _ => error,
+        _ => crate::i18n::runtime_error(locale, &error),
     }
 }
 

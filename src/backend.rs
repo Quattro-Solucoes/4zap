@@ -162,14 +162,47 @@ pub struct SendTurn {
 
 #[derive(Debug)]
 pub enum Command {
+    InterfaceLocale(crate::i18n::Locale),
+    PrependProfileName(bool),
     LoadScheduledTexts,
+    LoadScheduleTemplate,
+    PreviewScheduleTemplate {
+        request: u64,
+        config: crate::schedule_template::ScheduleTemplate,
+    },
+    ScheduleTemplateResponse {
+        generation: u64,
+        request: u64,
+        result: Result<String, crate::schedule_template::TemplateError>,
+    },
+    SaveScheduleTemplate(crate::schedule_template::ScheduleTemplate),
     ScheduleText {
         recipients: Vec<ChatId>,
         text: String,
+        attachment: Option<crate::model::ScheduleAttachment>,
         at: i64,
         repeat: Option<crate::model::ScheduleRepeat>,
     },
     CancelSchedule(i64),
+    PickScheduledFiles {
+        documents: bool,
+    },
+    ScheduledFilesSelected {
+        generation: u64,
+        files: Vec<crate::model::ScheduledFile>,
+    },
+    ScheduledFilesRead {
+        generation: u64,
+        recipients: Vec<ChatId>,
+        at: i64,
+        repeat: Option<crate::model::ScheduleRepeat>,
+        payloads: Option<Vec<crate::archive::SchedulePayload>>,
+    },
+    ScheduledFilePrepared {
+        generation: u64,
+        id: String,
+        result: Option<(Box<Message>, Vec<u8>)>,
+    },
     FetchBlocklist,
     SetBlocked {
         chat: ChatId,
@@ -203,6 +236,7 @@ pub enum Command {
         chat: ChatId,
         draft: PollDraft,
         result: Result<CreatedPoll, String>,
+        schedule: Option<String>,
     },
     VotePoll {
         chat: ChatId,
@@ -1237,8 +1271,18 @@ pub enum Command {
 
 #[derive(Debug)]
 pub enum Event {
+    ScheduleTemplateLoaded(
+        Result<crate::schedule_template::ScheduleTemplate, crate::schedule_template::TemplateError>,
+    ),
+    ScheduleTemplatePreview {
+        request: u64,
+        result: Result<String, crate::schedule_template::TemplateError>,
+    },
+    ScheduleTemplateSaveFailed,
     ScheduledTexts(Vec<crate::model::ScheduledText>),
     ScheduleSaved(bool),
+    ScheduleFilesUnreadable,
+    ScheduledFilesPicked(Vec<crate::model::ScheduledFile>),
     Blocklist {
         state: crate::blocking::Blocklist,
         error: Option<crate::blocking::Failure>,
@@ -1806,6 +1850,8 @@ pub use fastframe_shell::Waker;
 
 /// UI handle to the backend runtime.
 pub struct Backend {
+    locale: std::cell::Cell<crate::i18n::Locale>,
+    prepend_profile_name: std::cell::Cell<bool>,
     startup: Option<tokio::sync::oneshot::Sender<()>>,
     commands: mpsc::UnboundedSender<Command>,
     events: std::sync::mpsc::Receiver<Event>,
@@ -1844,6 +1890,8 @@ impl Backend {
             .expect("unable to start the backend thread");
 
         Self {
+            locale: Default::default(),
+            prepend_profile_name: Default::default(),
             startup: Some(startup),
             commands: command_tx,
             events: event_rx,
@@ -1864,6 +1912,8 @@ impl Backend {
         let (event_tx, event_rx) = std::sync::mpsc::channel();
         (
             Self {
+                locale: Default::default(),
+                prepend_profile_name: Default::default(),
                 startup: None,
                 commands: command_tx,
                 events: event_rx,
@@ -1917,6 +1967,18 @@ impl Backend {
 
     pub fn is_offline(&self) -> bool {
         self.offline
+    }
+
+    pub(crate) fn set_locale(&self, locale: crate::i18n::Locale) {
+        if self.locale.replace(locale) != locale && self.thread.is_some() {
+            self.send(Command::InterfaceLocale(locale));
+        }
+    }
+
+    pub(crate) fn set_prepend_profile_name(&self, enabled: bool) {
+        if self.prepend_profile_name.replace(enabled) != enabled {
+            self.send(Command::PrependProfileName(enabled));
+        }
     }
 
     /// Queue runtime work, or handle local preview work in an offline demo.

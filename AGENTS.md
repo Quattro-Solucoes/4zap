@@ -12,8 +12,10 @@ protocol. These notes are for coding agents and new contributors.
 - WhatsApp only. ZapFast is a client for WhatsApp accounts and will not
   speak other networks or protocols (Matrix, Signal, Telegram, IRC, XMPP)
   or bridge to them.
-- A person may schedule a one-time or recurring text message in the app by
-  choosing its time and each recipient by hand. ZapFast will not have bots, an MCP server, or any API,
+- A person may schedule a one-time or recurring message with text, files,
+  a location, a poll, a sticker, or a GIF by choosing its time and each
+  recipient by hand.
+  ZapFast will not have bots, an MCP server, or any API,
   command-line, plugin or scripting interface that reads, exports or sends
   messages for another program, nor bulk or automatic replies. Opening a chat
   from a link or `zapfast <number>` only shows the chat to the person.

@@ -1061,7 +1061,10 @@ impl Worker {
         match super::super::sticker_import::copy_pack(dir, &self.packs_dir(), name) {
             Ok(name) => {
                 self.emit_stickers();
-                self.emit(Event::Info(format!("Added sticker pack \"{name}\"")));
+                self.emit(Event::Info(
+                    crate::i18n::gettext(self.locale, "Added sticker pack \"{name}\"")
+                        .replace("{name}", &name),
+                ));
             }
             Err(error) => self.emit(Event::Error(format!("Could not add sticker pack: {error}"))),
         }
@@ -1088,7 +1091,16 @@ impl Worker {
             let outcome = async {
                 let prepared =
                     prepare_sticker_pack(&client, pack.name, publisher, pack.stickers).await?;
-                file_outbound(&client, &chat, &me, &media, prepared, None, Vec::new()).await
+                file_outbound(
+                    client.generate_message_id().into_string(),
+                    &chat,
+                    &me,
+                    &media,
+                    prepared,
+                    None,
+                    Vec::new(),
+                )
+                .await
             }
             .await;
             match outcome {

@@ -21,7 +21,7 @@ impl Spot {
     }
 
     /// Whether the pair is a real position, so a typo cannot pin the sea.
-    fn is_on_earth(self) -> bool {
+    pub(crate) fn is_on_earth(self) -> bool {
         self.latitude.is_finite()
             && self.longitude.is_finite()
             && (-90.0..=90.0).contains(&self.latitude)

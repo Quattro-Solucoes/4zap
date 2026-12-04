@@ -96,16 +96,20 @@ impl Worker {
             task: None,
         });
         let commands = self.commands.clone();
+        let locale = self.locale;
         tokio::task::spawn_blocking(move || {
             let extension = if include_media { "zip" } else { "txt" };
             let target = rfd::FileDialog::new()
-                .set_title("Export chat")
-                .set_file_name(format!("Chat export.{extension}"))
+                .set_title(crate::i18n::gettext(locale, "Export chat"))
+                .set_file_name(format!(
+                    "{}.{extension}",
+                    crate::i18n::gettext(locale, "Chat export")
+                ))
                 .add_filter(
                     if include_media {
-                        "Chat with attachments"
+                        crate::i18n::gettext(locale, "Chat with attachments")
                     } else {
-                        "Text file"
+                        crate::i18n::gettext(locale, "Text file")
                     },
                     &[extension],
                 )

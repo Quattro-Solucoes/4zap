@@ -4,19 +4,19 @@ use egui::{Align, Layout};
 
 use crate::app::App;
 use crate::geo;
-use crate::model::Action;
+use crate::model::{Action, ScheduleAttachment};
 use crate::theme::{self, Icon};
 
-pub fn send(app: &mut App, ui: &mut egui::Ui, chat: &str) {
+pub fn send(app: &mut App, ui: &mut egui::Ui, chat: Option<&str>) {
     let palette = app.palette;
+    let location_title = if chat.is_some() {
+        crate::i18n::gettext(app.locale, "Send location")
+    } else {
+        super::schedule::text(app.locale, "Add location", "Adicionar localização")
+    };
     ui.horizontal(|ui| {
         theme::icon(ui, Icon::MapPin, 20.0, palette.accent);
-        theme::text(
-            ui,
-            crate::i18n::gettext(app.locale, "Send location"),
-            theme::bold(18.0),
-            palette.text,
-        );
+        theme::text(ui, location_title, theme::bold(18.0), palette.text);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if theme::icon_button(
                 ui,
@@ -83,18 +83,30 @@ pub fn send(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         if theme::soft_button(ui, &palette, None, cancel.as_ref(), false).clicked() {
             app.actions.push(Action::CloseDialog);
         }
-        ui.add_enabled_ui(here.is_some() && app.link.is_connected(), |ui| {
-            let send = crate::i18n::gettext(app.locale, "Send");
-            if theme::pill_button(ui, &palette, send.as_ref(), true).clicked()
-                && let Some(here) = here
-            {
-                app.actions.push(Action::SendLocation {
-                    chat: chat.to_owned(),
-                    latitude: here.latitude,
-                    longitude: here.longitude,
-                    quoting: app.reply_to.clone(),
-                });
-            }
-        });
+        ui.add_enabled_ui(
+            here.is_some() && (chat.is_none() || app.link.is_connected()),
+            |ui| {
+                let send = if chat.is_some() {
+                    crate::i18n::gettext(app.locale, "Send")
+                } else {
+                    super::schedule::text(app.locale, "Use location", "Usar localização")
+                };
+                if theme::pill_button(ui, &palette, send.as_ref(), true).clicked()
+                    && let Some(here) = here
+                {
+                    app.actions.push(match chat {
+                        Some(chat) => Action::SendLocation {
+                            chat: chat.to_owned(),
+                            latitude: here.latitude,
+                            longitude: here.longitude,
+                            quoting: app.reply_to.clone(),
+                        },
+                        None => {
+                            Action::SetScheduleAttachment(Some(ScheduleAttachment::Location(here)))
+                        }
+                    });
+                }
+            },
+        );
     });
 }

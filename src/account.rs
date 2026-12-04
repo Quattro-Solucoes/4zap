@@ -117,6 +117,9 @@ pub struct Account {
     pub labels: Vec<Label>,
     pub scheduled_texts: Vec<crate::model::ScheduledText>,
     pub schedule_draft: crate::model::ScheduleDraft,
+    pub schedule_template: crate::schedule_template::TemplateDraft,
+    pub schedule_history_filters: crate::model::ScheduleHistoryFilters,
+    pub schedule_history_pagination: crate::model::ScheduleHistoryPagination,
     /// Starred messages, newest star first, and whether the left panel lists
     /// them instead of the chats.
     pub starred: Vec<crate::archive::Starred>,
@@ -164,6 +167,7 @@ impl Account {
         settings: AccountSettings,
         backend: Backend,
     ) -> Self {
+        backend.set_prepend_profile_name(settings.prepend_profile_name);
         let open_chat = settings.last_chat.clone();
         let chat_filter = match settings
             .list_filter
@@ -248,6 +252,9 @@ impl Account {
             labels: Vec::new(),
             scheduled_texts: Vec::new(),
             schedule_draft: Default::default(),
+            schedule_template: Default::default(),
+            schedule_history_filters: Default::default(),
+            schedule_history_pagination: Default::default(),
             starred: Vec::new(),
             show_starred: false,
             stars: HashMap::new(),
@@ -367,6 +374,8 @@ impl Account {
     }
 
     pub fn mark_settings_dirty(&mut self) {
+        self.backend
+            .set_prepend_profile_name(self.settings.prepend_profile_name);
         self.settings_dirty = true;
     }
 

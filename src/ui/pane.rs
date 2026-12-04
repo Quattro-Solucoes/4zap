@@ -469,7 +469,7 @@ fn calendar_popup(app: &mut App, ui: &egui::Ui, palette: &Palette, button: Rect)
                         app.locale,
                         "chat-search-day",
                         app.chat_search_month,
-                        app.chat_search_day,
+                        app.chat_search_day.map(|date| date..=date),
                         |date| date <= today,
                     ) {
                         let next = (app.chat_search_day != Some(date)).then_some(date);

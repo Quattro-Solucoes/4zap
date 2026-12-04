@@ -405,37 +405,65 @@ impl Worker {
             .sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| a.id.cmp(&b.id)));
     }
 
-    pub(super) fn create_poll(&mut self, chat: ChatId, draft: PollDraft) {
-        let error = if !self.status.is_connected() {
-            Some("Not connected to WhatsApp")
-        } else if ChatKind::from_id(&chat) == ChatKind::Broadcast
+    pub(super) fn poll_destination_error(&self, chat: &str) -> Option<&'static str> {
+        if ChatKind::from_id(chat) == ChatKind::Broadcast
             || self
                 .archive
-                .chat(&chat)
+                .chat(chat)
                 .ok()
                 .flatten()
                 .is_some_and(|chat| chat.read_only)
         {
             Some("Polls cannot be sent to this chat.")
-        } else if self.ephemeral_expiration(&chat).is_some() {
+        } else if self.ephemeral_expiration(chat).is_some() {
             Some("Poll creation in disappearing-message chats is not supported yet.")
         } else {
             None
-        };
+        }
+    }
+
+    pub(super) fn create_poll(&mut self, chat: ChatId, draft: PollDraft, schedule: Option<i64>) {
+        if !self.status.is_connected() {
+            if schedule.is_none() {
+                self.emit(Event::PollCreated {
+                    chat,
+                    error: Some("Not connected to WhatsApp".into()),
+                });
+            }
+            return;
+        }
         let draft = draft.validated();
-        if let Some(error) = error.or_else(|| draft.as_ref().err().copied()) {
-            self.emit(Event::PollCreated {
-                chat,
-                error: Some(error.into()),
-            });
+        if let Some(error) = self
+            .poll_destination_error(&chat)
+            .or_else(|| draft.as_ref().err().copied())
+        {
+            if let Some(id) = schedule {
+                self.fail_pending_schedule(id);
+            } else {
+                self.emit(Event::PollCreated {
+                    chat,
+                    error: Some(error.into()),
+                });
+            }
             return;
         }
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
-            self.emit(Event::PollCreated {
-                chat,
-                error: Some("Not connected to WhatsApp".into()),
-            });
+            if schedule.is_none() {
+                self.emit(Event::PollCreated {
+                    chat,
+                    error: Some("Not connected to WhatsApp".into()),
+                });
+            }
             return;
+        };
+        let schedule = if let Some(id) = schedule {
+            let receipt = client.generate_message_id().into_string();
+            if !self.claim_schedule(id, &receipt) {
+                return;
+            }
+            Some(receipt)
+        } else {
+            None
         };
         let draft = draft.unwrap();
         let commands = self.commands.clone();
@@ -481,6 +509,7 @@ impl Worker {
                 chat,
                 draft,
                 result,
+                schedule,
             });
         });
     }
@@ -490,22 +519,32 @@ impl Worker {
         chat: ChatId,
         draft: PollDraft,
         result: Result<super::super::CreatedPoll, String>,
+        schedule: Option<String>,
     ) {
+        let report = |worker: &Self, chat, error| {
+            if schedule.is_none() {
+                worker.emit(Event::PollCreated { chat, error });
+            }
+        };
+        if let Some(receipt) = &schedule {
+            let sent = result
+                .as_ref()
+                .is_ok_and(|created| self.is_me(&created.creator));
+            self.finish_schedule(receipt, sent);
+        }
         let created = match result {
             Ok(created) => created,
             Err(error) => {
-                self.emit(Event::PollCreated {
-                    chat,
-                    error: Some(error),
-                });
+                report(self, chat, Some(error));
                 return;
             }
         };
         if !self.is_me(&created.creator) {
-            self.emit(Event::PollCreated {
+            report(
+                self,
                 chat,
-                error: Some("The account changed while the poll was being sent.".into()),
-            });
+                Some("The account changed while the poll was being sent.".into()),
+            );
             return;
         }
         let selectable = draft.selectable();
@@ -540,10 +579,11 @@ impl Worker {
                 .save_poll(&chat, &row.id, &created.creator, &created.secret)
         {
             log::warn!("could not archive a sent poll definition: {error}");
-            self.emit(Event::PollCreated {
+            report(
+                self,
                 chat,
-                error: Some("The poll was sent, but its voting key could not be saved.".into()),
-            });
+                Some("The poll was sent, but its voting key could not be saved.".into()),
+            );
             return;
         }
         let raw = creation_archive(&row.content, &created.secret).encode_to_vec();
@@ -553,7 +593,7 @@ impl Worker {
         if ChatKind::from_id(&chat) == ChatKind::Group {
             self.save_group_recipients(&chat, &created.id, &created.recipients);
         }
-        self.emit(Event::PollCreated { chat, error: None });
+        report(self, chat, None);
         self.pump_poll_votes();
     }
 

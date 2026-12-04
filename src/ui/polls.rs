@@ -2,13 +2,18 @@
 
 use super::widgets;
 use crate::app::App;
-use crate::model::{Action, Content, Dialog, Message, PollState};
+use crate::model::{Action, Content, Dialog, Message, PollState, ScheduleAttachment};
 use crate::theme::{self, Icon, Palette};
 use egui::{Align, Layout, Sense, Stroke, pos2, vec2};
 
-pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
+pub fn create(app: &mut App, ui: &mut egui::Ui, chat: Option<&str>) {
     let palette = app.palette;
     let locale = app.locale;
+    let sending = chat.is_some() && app.poll_creating;
+    let label = |english, portuguese| match chat {
+        Some(_) => crate::i18n::gettext(locale, english),
+        None => super::schedule::text(locale, english, portuguese),
+    };
     ui.horizontal(|ui| {
         theme::icon(ui, Icon::ListChecks, 20.0, palette.accent);
         theme::text(
@@ -33,10 +38,10 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         });
     });
     ui.add_space(8.0);
-    ui.add_enabled_ui(!app.poll_creating, |ui| {
+    ui.add_enabled_ui(!sending, |ui| {
         theme::text(
             ui,
-            crate::i18n::gettext(locale, "Question"),
+            label("Question", "Pergunta"),
             theme::medium(13.5),
             palette.secondary,
         );
@@ -49,7 +54,7 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         } else {
             Align::LEFT
         };
-        let question_hint = crate::i18n::gettext(locale, "Ask a question");
+        let question_hint = label("Ask a question", "Digite a pergunta");
         ui.add(
             egui::TextEdit::singleline(&mut app.poll_draft.question)
                 .id_salt("poll-question")
@@ -63,7 +68,7 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
         ui.add_space(8.0);
         theme::text(
             ui,
-            crate::i18n::gettext(locale, "Answers"),
+            label("Answers", "Respostas"),
             theme::medium(13.5),
             palette.secondary,
         );
@@ -86,7 +91,7 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                         } else {
                             Align::LEFT
                         };
-                        let answer_hint = crate::i18n::gettext(locale, "Answer {index}")
+                        let answer_hint = label("Answer {index}", "Resposta {index}")
                             .replace("{index}", &(index + 1).to_string());
                         ui.add(
                             egui::TextEdit::singleline(answer)
@@ -105,7 +110,7 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                                 14.0,
                                 palette.dim,
                                 palette.text,
-                                &crate::i18n::gettext(locale, "Remove answer"),
+                                &label("Remove answer", "Remover resposta"),
                             )
                             .clicked()
                         {
@@ -122,7 +127,7 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
                 ui,
                 &palette,
                 Some(Icon::Plus),
-                &crate::i18n::gettext(locale, "Add answer"),
+                &label("Add answer", "Adicionar resposta"),
                 false,
             )
             .clicked()
@@ -134,7 +139,7 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
             widgets::switch(ui, &palette, &mut app.poll_draft.multiple);
             theme::text(
                 ui,
-                crate::i18n::gettext(locale, "Allow multiple answers"),
+                label("Allow multiple answers", "Permitir várias respostas"),
                 theme::regular(13.5),
                 palette.text,
             );
@@ -143,7 +148,22 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
     ui.add_space(8.0);
     let valid = app.poll_draft.validated();
     if let Err(error) = valid.as_ref() {
-        theme::text(ui, *error, theme::regular(12.0), palette.dim);
+        let portuguese = match *error {
+            "Enter a question of up to 255 characters." => {
+                "Digite uma pergunta de até 255 caracteres."
+            }
+            "Add 2–12 answers, each with 1–100 characters." => {
+                "Adicione de 2 a 12 respostas, com 1 a 100 caracteres cada."
+            }
+            "Each answer must be different." => "Cada resposta deve ser diferente.",
+            _ => *error,
+        };
+        theme::text(
+            ui,
+            label(error, portuguese),
+            theme::regular(12.0),
+            palette.dim,
+        );
     }
     ui.horizontal(|ui| {
         if theme::soft_button(
@@ -158,17 +178,25 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: &str) {
             app.actions.push(Action::CloseDialog);
         }
         ui.add_enabled_ui(
-            valid.is_ok() && !app.poll_creating && app.link.is_connected(),
+            valid.is_ok() && !sending && (chat.is_none() || app.link.is_connected()),
             |ui| {
-                let button_label = if app.poll_creating {
+                let button_label = if chat.is_none() {
+                    super::schedule::text(locale, "Use poll", "Usar enquete")
+                } else if sending {
                     crate::i18n::gettext(locale, "Sending…")
                 } else {
                     crate::i18n::gettext(locale, "Send poll")
                 };
                 if theme::pill_button(ui, &palette, &button_label, true).clicked() {
-                    app.actions.push(Action::CreatePoll {
-                        chat: chat.into(),
-                        draft: app.poll_draft.clone(),
+                    let draft = app.poll_draft.clone();
+                    app.actions.push(match chat {
+                        Some(chat) => Action::CreatePoll {
+                            chat: chat.into(),
+                            draft,
+                        },
+                        None => {
+                            Action::SetScheduleAttachment(Some(ScheduleAttachment::Poll(draft)))
+                        }
                     });
                 }
             },

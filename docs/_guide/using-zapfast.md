@@ -18,6 +18,10 @@ composer, unless that chat already has other text there.
 
 Enter sends and Shift+Enter adds a line. Turn off **Enter sends** in Settings
 to make Enter add a line and send with Ctrl+Enter (Command+Enter on macOS).
+In **Settings → Account**, turn on **Put my name before messages** to add
+your WhatsApp profile name on its own line above outgoing text and captions.
+The setting is off by default and belongs to the selected account. New
+schedules keep the name that was added when you saved them.
 After five seconds without input, the text cursor stays visible without
 blinking; it starts blinking again when you use the window.
 The emoji picker stays open while you choose emoji and closes when you send
@@ -974,10 +978,12 @@ Leaving the tab, changing the code, or closing the window hides them again.
 
 ## Scheduled messages
 
-Open **Schedule messages** from the calendar icon in the left rail. Search
-for contacts or groups and pick each recipient. Click a recipient's badge to
-remove it. Pick a date, hour and minute, write the message, and click
-**Schedule**. The app interprets the time in the computer's current time zone
+Open **Schedule messages** from the calendar icon in the left rail. Click
+**Select recipients**, search for contacts or groups, and check each recipient
+before clicking **Confirm**. Click a recipient's badge to remove it from the
+form. The date and time start five minutes ahead of the current local time.
+Adjust them if needed, write the message or add content, and click **Schedule**. The app
+interprets the time in the computer's current time zone
 when you save it and sends to each chosen destination from the account that
 created the schedule.
 
@@ -986,12 +992,43 @@ italic, strikethrough, monospace, or inline code, or click a button and type
 between the inserted markers. The list and quote buttons format the current
 line or all lines touched by the selection.
 
+Use **Files** for photos, videos, audio and other attachments. Use **Documents**
+to send files in their original format. Attachments can total up to 100 MiB per
+schedule. The app keeps a copy in the account's encrypted archive until its
+last pending send finishes or is cancelled. Multiple files go as separate
+messages to each recipient, with the optional caption on the first file. An
+audio file with a caption goes as a document so the caption is included.
+Use **Location** to enter coordinates or a full map link, or **Poll** to add a
+question and answers. Locations and polls go as standalone messages. Polls
+follow the same chat restrictions as the conversation composer.
+
+Click the smile icon to open the same emoji, sticker and GIF picker used in
+conversations. Emoji go into the message or attachment caption at the cursor.
+Pick a sticker or a GIF to schedule it as its own message. The app saves a copy
+when you schedule it, so later sends can use the same media.
+
+Use **API** above **Message** to fill a template from an HTTP GET endpoint.
+Enter a URL that returns JSON and a template such as
+`Hello, {{customer.name}}! Order {{order}} is ready.` Dot notation reads nested
+fields, and array indexes start at zero, as in `{{items.0.name}}`. A numbered
+placeholder such as `{{1}}` can read the JSON key `"1"`. Click **Fetch preview**
+to make the GET request and review the filled message. **Use message** saves
+the URL and template for this account and puts the preview in the message
+field for editing. Click **Schedule** to queue the text you reviewed.
+Recurring sends reuse that text, and the API is queried when you request
+another preview.
+
 Enable **Repeat message** and set an interval in minutes, hours, days, weeks or
 months for recurring sends. Daily, weekly and monthly schedules follow local
 calendar time. If a month is shorter than the selected day, its occurrence uses
 the last day of that month. Each destination has its own history and series.
 
 **Scheduled messages** shows each destination, message, schedule and status.
+Use **Date and time period** to filter by the scheduled send time. Choose dates
+and enter hours and minutes for both ends of the period, then click **Apply**.
+Use **Status** to show one status or all statuses. Both filters can be combined.
+The history shows 25 records per page by default. Use the controls below the
+list to change the page size or move between pages. Counts reflect the filters.
 Choose **Cancel** for a pending message or **Cancel series** to stop a
 destination's repetitions, then confirm.
 When the app reconnects after missing a scheduled send, it sends the pending

@@ -2114,7 +2114,10 @@ impl App {
             match Account::detached(&self.dirs, id, crate::settings::AccountSettings::default()) {
                 Ok((account, _)) => account,
                 Err(error) => {
-                    self.toast_error(format!("Could not add an account: {error}"));
+                    self.toast_error(
+                        crate::i18n::gettext(self.locale, "Could not add an account: {error}")
+                            .replace("{error}", &error.to_string()),
+                    );
                     return;
                 }
             }
@@ -2122,7 +2125,10 @@ impl App {
             match Account::spawn(&self.dirs, id, &self.settings, &self.waker) {
                 Ok(account) => account,
                 Err(error) => {
-                    self.toast_error(format!("Could not add an account: {error}"));
+                    self.toast_error(
+                        crate::i18n::gettext(self.locale, "Could not add an account: {error}")
+                            .replace("{error}", &error.to_string()),
+                    );
                     return;
                 }
             }
@@ -3863,15 +3869,83 @@ impl App {
                 self.call_log_loaded = true;
             }
             Event::ScheduledTexts(rows) => self.scheduled_texts = rows,
+            Event::ScheduleTemplateLoaded(result) => {
+                let draft = &mut self.schedule_template;
+                if !draft.loaded {
+                    draft.loaded = true;
+                    match result {
+                        Ok(config) => draft.config = config,
+                        Err(error) => draft.result = Some(Err(error)),
+                    }
+                }
+            }
+            Event::ScheduleTemplatePreview { request, result } => {
+                let draft = &mut self.schedule_template;
+                if draft.pending == Some(request) {
+                    draft.pending = None;
+                    draft.result = Some(result);
+                }
+            }
+            Event::ScheduleTemplateSaveFailed => {
+                if !self.events_hidden {
+                    self.toast_error(crate::ui::schedule::text(
+                        self.locale,
+                        "Could not save the API template configuration.",
+                        "Não foi possível salvar a configuração do template da API.",
+                    ));
+                }
+            }
             Event::ScheduleSaved(saved) => {
                 self.schedule_draft.saving = false;
                 if saved {
+                    let text = if matches!(
+                        self.schedule_draft.attachment,
+                        Some(
+                            crate::model::ScheduleAttachment::Gif(_)
+                                | crate::model::ScheduleAttachment::Sticker(_)
+                        )
+                    ) {
+                        std::mem::take(&mut self.schedule_draft.text)
+                    } else {
+                        String::new()
+                    };
                     self.schedule_draft = Default::default();
+                    self.schedule_draft.text = text;
+                    if self.page == Page::Scheduled && !self.events_hidden {
+                        self.schedule_draft.refresh_suggested_time();
+                    }
                 } else if !self.events_hidden {
-                    self.toast_error(crate::i18n::gettext(
+                    self.toast_error(crate::ui::schedule::text(
                         self.locale,
                         "Could not save scheduled message",
+                        "Não foi possível salvar a mensagem agendada.",
                     ));
+                }
+            }
+            Event::ScheduleFilesUnreadable => {
+                self.schedule_draft.saving = false;
+                if !self.events_hidden {
+                    self.toast_error(crate::ui::schedule::text(
+                        self.locale,
+                        "Could not save the attachments. Check the files, the GIF connection, and the 100 MiB limit per schedule.",
+                        "Não foi possível salvar os anexos. Confira os arquivos, a conexão para baixar GIFs e o limite de 100 MiB por agendamento.",
+                    ));
+                }
+            }
+            Event::ScheduledFilesPicked(files) => {
+                let draft = &mut self.schedule_draft;
+                if std::mem::take(&mut draft.picking_files) && !files.is_empty() {
+                    if let Some(crate::model::ScheduleAttachment::Files(selected)) =
+                        &mut draft.attachment
+                    {
+                        for file in files {
+                            if !selected.contains(&file) {
+                                selected.push(file);
+                            }
+                        }
+                    } else {
+                        draft.attachment = Some(crate::model::ScheduleAttachment::Files(files));
+                    }
                 }
             }
             Event::Labels(labels) => {
@@ -4605,7 +4679,7 @@ impl App {
             }
             Event::Syncing(syncing) => {
                 if self.syncing && !syncing {
-                    self.toast("History loaded");
+                    self.toast(crate::i18n::gettext(self.locale, "History loaded"));
                 }
                 if live && !self.syncing && syncing {
                     self.announcer.say(
@@ -4740,9 +4814,10 @@ impl App {
                                 self.dialog = None;
                             }
                             if pending {
-                                self.toast(
+                                self.toast(crate::i18n::gettext(
+                                    self.locale,
                                     "Request sent. An admin must approve it before you join.",
-                                );
+                                ));
                             } else if live {
                                 self.actions.push(Action::OpenChat(id));
                             }
@@ -4836,7 +4911,7 @@ impl App {
                     });
                 }
             }
-            Event::Info(message) => self.toast(message),
+            Event::Info(message) => self.toast(crate::i18n::gettext_runtime(self.locale, &message)),
             Event::ClipboardImage(result) => {
                 self.handle_clipboard_image(result, write_clipboard_image);
             }
@@ -4961,7 +5036,10 @@ impl App {
                     published_at: None,
                 };
                 if self.update.as_ref() != Some(&notice) {
-                    self.toast(format!("4zap {} is available", notice.version));
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "ZapFast {version} is available")
+                            .replace("{version}", &notice.version.to_string()),
+                    );
                 }
                 self.update = Some(notice);
             }
@@ -5006,9 +5084,7 @@ impl App {
             }
             Event::Error(message) => {
                 self.sticker_import_pending = false;
-                // The worker sends the English catalog key. `gettext` only
-                // accepts a static key, so unknown errors stay as the worker
-                // wrote them.
+                // Keep compatibility with worker messages whose catalog key differs.
                 let shown = match message.as_str() {
                     "This chat already has three pinned messages" => crate::i18n::gettext(
                         self.locale,
@@ -5201,7 +5277,7 @@ impl App {
                 if (live && self.announced_offline)
                     || matches!(self.link, LinkStatus::Disconnected { .. })
                 {
-                    self.toast("Back online");
+                    self.toast(crate::i18n::gettext(self.locale, "Back online"));
                 }
                 if live {
                     self.announced_offline = false;
@@ -5233,6 +5309,9 @@ impl App {
                 self.chats.clear();
                 self.scheduled_texts.clear();
                 self.schedule_draft = Default::default();
+                self.schedule_history_filters = Default::default();
+                self.schedule_template = Default::default();
+                self.schedule_history_pagination = Default::default();
                 self.conversations.clear();
                 self.contacts.clear();
                 self.avatars.clear();
@@ -5280,10 +5359,15 @@ impl App {
                 if !self.any_linked() {
                     self.forget_app_lock();
                 }
-                self.toast_error("This device was unlinked from your phone");
+                self.toast_error(crate::i18n::gettext(
+                    self.locale,
+                    "This device was unlinked from your phone",
+                ));
                 return;
             }
-            LinkStatus::Failed(message) => self.toast_error(message.clone()),
+            LinkStatus::Failed(message) => {
+                self.toast_error(crate::i18n::runtime_error(self.locale, message))
+            }
             _ => {}
         }
         self.link = status;
@@ -6441,6 +6525,15 @@ impl App {
 
     /// Returns keyboard focus to the open conversation when no search or
     /// overlay is active.
+    fn refocus_picker_editor(&mut self, ctx: &egui::Context) {
+        if self.page == Page::Scheduled {
+            let id = crate::ui::schedule::editor_id(&self.account().id);
+            ctx.memory_mut(|memory| memory.request_focus(id));
+        } else {
+            self.refocus_composer(ctx);
+        }
+    }
+
     fn refocus_composer(&mut self, ctx: &egui::Context) {
         let search_focused = ctx.memory(|memory| memory.has_focus(egui::Id::unique("chat-search")));
         if self.chat_view()
@@ -6866,7 +6959,7 @@ impl App {
 
     fn stage_all(&mut self, items: impl IntoIterator<Item = Pending>) {
         if self.open_chat.is_none() {
-            self.toast_error("Open a chat first");
+            self.toast_error(crate::i18n::gettext(self.locale, "Open a chat first"));
             return;
         }
         for item in items {
@@ -7023,7 +7116,7 @@ impl App {
     #[allow(dead_code)]
     fn send_files(&mut self, paths: Vec<PathBuf>) {
         let Some(chat) = self.open_chat.clone() else {
-            self.toast_error("Open a chat first");
+            self.toast_error(crate::i18n::gettext(self.locale, "Open a chat first"));
             return;
         };
         if paths.is_empty() {
@@ -7519,7 +7612,15 @@ impl App {
             }
             Action::Open(page) => {
                 let opens_chats = page == Page::Chats;
+                if page != self.page && (page == Page::Scheduled || self.page == Page::Scheduled) {
+                    self.picker = None;
+                    self.reaction_target = None;
+                    self.picker_anchor = None;
+                }
                 if page == Page::Scheduled {
+                    if self.page != Page::Scheduled {
+                        self.schedule_draft.refresh_suggested_time();
+                    }
                     self.close_info();
                     self.close_chat_search();
                     self.show_starred = false;
@@ -7575,6 +7676,7 @@ impl App {
                 if self.page != Page::Scheduled
                     || self.backend.is_offline()
                     || self.schedule_draft.saving
+                    || self.schedule_draft.picking_files
                 {
                     return;
                 }
@@ -7582,15 +7684,134 @@ impl App {
                 if let Some(at) = crate::util::schedule_time(draft.date, draft.time)
                     && at > crate::util::now()
                     && !draft.recipients.is_empty()
-                    && !draft.text.trim().is_empty()
+                    && draft.has_message()
                 {
+                    let profile_name = self.me_name.as_deref().filter(|_| {
+                        self.account().settings.prepend_profile_name
+                            && matches!(
+                                draft.attachment,
+                                None | Some(crate::model::ScheduleAttachment::Files(_))
+                            )
+                    });
                     self.backend.send(Command::ScheduleText {
                         recipients: draft.recipients.clone(),
-                        text: draft.text.trim().to_owned(),
+                        text: crate::markup::with_profile_name(
+                            draft.text.trim().to_owned(),
+                            profile_name,
+                        ),
+                        attachment: draft.attachment.clone(),
                         at,
                         repeat: draft.repeat,
                     });
                     self.schedule_draft.saving = true;
+                    self.picker = None;
+                }
+            }
+            Action::PreviewScheduleTemplate => {
+                if self.page == Page::Scheduled
+                    && self.dialog == Some(Dialog::ScheduleTemplate)
+                    && self.schedule_template.loaded
+                    && self.schedule_template.pending.is_none()
+                    && !self.schedule_template.config.url.trim().is_empty()
+                    && !self.schedule_template.config.body.trim().is_empty()
+                {
+                    let request = self.schedule_template.start_request();
+                    self.backend.send(Command::PreviewScheduleTemplate {
+                        request,
+                        config: self.schedule_template.config.clone(),
+                    });
+                }
+            }
+            Action::UseScheduleTemplate => {
+                if self.page == Page::Scheduled
+                    && self.dialog == Some(Dialog::ScheduleTemplate)
+                    && self.schedule_draft.can_use_picker()
+                    && let Some(Ok(message)) = self.schedule_template.result.as_ref()
+                {
+                    let message = message.clone();
+                    self.backend.send(Command::SaveScheduleTemplate(
+                        self.schedule_template.config.clone(),
+                    ));
+                    let id = crate::ui::schedule::editor_id(&self.account().id);
+                    self.schedule_draft.text = message;
+                    self.schedule_template.invalidate();
+                    ctx.data_mut(|data| {
+                        data.remove::<egui::text::CCursorRange>(id.with("format-selection"))
+                    });
+                    ctx.memory_mut(|memory| memory.request_focus(id));
+                    self.dialog = None;
+                }
+            }
+            Action::InsertScheduledEmoji(emoji) => {
+                if self.page == Page::Scheduled && self.schedule_draft.can_use_picker() {
+                    let id = crate::ui::schedule::editor_id(&self.account().id);
+                    crate::ui::schedule::insert_emoji(
+                        ctx,
+                        id,
+                        &mut self.schedule_draft.text,
+                        &emoji,
+                    );
+                    self.remember_emoji(&emoji);
+                }
+            }
+            Action::PickScheduleFiles { documents } => {
+                if self.page == Page::Scheduled
+                    && !self.schedule_draft.saving
+                    && !self.schedule_draft.picking_files
+                {
+                    self.schedule_draft.picking_files = true;
+                    self.picker = None;
+                    self.backend.send(Command::PickScheduledFiles { documents });
+                }
+            }
+            Action::RemoveScheduleFile(index) => {
+                if self.page == Page::Scheduled
+                    && !self.schedule_draft.saving
+                    && let Some(crate::model::ScheduleAttachment::Files(files)) =
+                        &mut self.schedule_draft.attachment
+                    && index < files.len()
+                {
+                    files.remove(index);
+                    if files.is_empty() {
+                        self.schedule_draft.attachment = None;
+                    }
+                }
+            }
+            Action::SetScheduleAttachment(attachment) => {
+                if self.page == Page::Scheduled
+                    && !self.schedule_draft.saving
+                    && !self.schedule_draft.picking_files
+                {
+                    self.schedule_draft.attachment = attachment;
+                    self.picker = None;
+                    if matches!(
+                        self.dialog,
+                        Some(Dialog::ScheduleLocation | Dialog::SchedulePoll)
+                    ) {
+                        self.dialog = None;
+                    }
+                }
+            }
+            Action::ToggleScheduleRecipient(id) => {
+                if let Some(Dialog::ScheduleRecipients(selected)) = &mut self.dialog {
+                    if let Some(index) = selected.iter().position(|recipient| recipient == &id) {
+                        selected.remove(index);
+                    } else {
+                        selected.push(id);
+                    }
+                }
+            }
+            Action::ConfirmScheduleRecipients => {
+                if let Some(Dialog::ScheduleRecipients(selected)) = &mut self.dialog {
+                    self.schedule_draft.recipients = std::mem::take(selected);
+                    self.apply(Action::CloseDialog, ctx);
+                }
+            }
+            Action::RemoveScheduleRecipient(id) => {
+                if self.page == Page::Scheduled {
+                    self.schedule_draft
+                        .recipients
+                        .retain(|recipient| recipient != &id);
                 }
             }
             Action::ConfirmCancelSchedule(id) => {
@@ -7891,7 +8112,10 @@ impl App {
                     return;
                 };
                 if conversation.fetching_phone {
-                    self.toast("History is already being requested for this chat");
+                    self.toast(crate::i18n::gettext(
+                        self.locale,
+                        "History is already being requested for this chat",
+                    ));
                     return;
                 }
                 if conversation.message(&message).is_none() {
@@ -7900,7 +8124,10 @@ impl App {
                 conversation.fetching_phone = true;
                 conversation.phone_explicit = true;
                 self.backend.send(Command::ReloadHistory { chat, message });
-                self.toast("Requesting earlier messages from your phone");
+                self.toast(crate::i18n::gettext(
+                    self.locale,
+                    "Requesting earlier messages from your phone",
+                ));
             }
             Action::ToggleMotion { chat, message } => {
                 let playing = (chat, message);
@@ -8185,10 +8412,16 @@ impl App {
             Action::OpenFolder(path) => {
                 if path.is_dir() {
                     if let Err(error) = open::that_detached(&path) {
-                        self.toast_error(format!("Could not open the folder: {error}"));
+                        self.toast_error(
+                            crate::i18n::gettext(self.locale, "Could not open the folder: {error}")
+                                .replace("{error}", &error.to_string()),
+                        );
                     }
                 } else {
-                    self.toast_error("The folder is unavailable");
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "The folder is unavailable",
+                    ));
                 }
             }
             Action::OpenUrl(url) => {
@@ -8211,7 +8444,10 @@ impl App {
                 } else if let Some(url) = crate::safety::external_url(&url) {
                     ctx.open_url(egui::OpenUrl::new_tab(url));
                 } else {
-                    self.toast_error("This link type cannot be opened from 4zap");
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
+                        "This link type cannot be opened from 4zap",
+                    ));
                 }
             }
             Action::JoinCallLink { token, video } => {
@@ -8226,7 +8462,7 @@ impl App {
             }
             Action::CopyText(text) => {
                 ctx.copy_text(text);
-                self.toast("Copied");
+                self.toast(crate::i18n::gettext(self.locale, "Copied"));
             }
             Action::CopyImage(path) => {
                 self.backend.send(Command::PrepareClipboardImage(path));
@@ -8807,6 +9043,12 @@ impl App {
                 self.backend.send(Command::SetLocked(chat, locked));
             }
             Action::TogglePicker(tab) => {
+                if self.page == Page::Scheduled
+                    && (!self.schedule_draft.can_use_picker()
+                        || (tab != PickerTab::Emoji && self.schedule_draft.attachment.is_some()))
+                {
+                    return;
+                }
                 self.composer_tools_open = false;
                 self.emoji_start = None;
                 self.mention_start = None;
@@ -8814,7 +9056,7 @@ impl App {
                 self.reaction_anchor = None;
                 if self.picker == Some(tab) {
                     self.picker = None;
-                    self.refocus_composer(ctx);
+                    self.refocus_picker_editor(ctx);
                 } else {
                     self.picker = Some(tab);
                     self.picker_search.clear();
@@ -8852,7 +9094,7 @@ impl App {
                 self.emoji_jump = None;
                 self.return_from_reaction_picker(was_reaction);
                 if !was_reaction {
-                    self.refocus_composer(ctx);
+                    self.refocus_picker_editor(ctx);
                 }
             }
             Action::OpenReactionPicker {
@@ -9087,7 +9329,7 @@ impl App {
             }
             Action::SendGif(gif) => {
                 if let Some(chat) = self.open_chat.clone() {
-                    self.toast("Sending GIF…");
+                    self.toast(crate::i18n::gettext(self.locale, "Sending GIF…"));
                     let quoting = self.reply_to.take();
                     self.backend.send(Command::SendGif { chat, gif, quoting });
                     self.picker = None;
@@ -9179,7 +9421,10 @@ impl App {
             Action::ClearChat(chat) => self.backend.send(Command::ClearChat(chat)),
             Action::SetPinned(chat, pinned) => {
                 if pinned && self.pinned_count() >= self.pin_limit {
-                    self.toast(format!("You can only pin {} chats", self.pin_limit));
+                    self.toast(
+                        crate::i18n::gettext(self.locale, "You can only pin {count} chats")
+                            .replace("{count}", &self.pin_limit.to_string()),
+                    );
                     return;
                 }
                 if let Some(known) = self.chat_mut(&chat) {
@@ -9253,8 +9498,37 @@ impl App {
                 if matches!(&dialog, Dialog::CreatePoll(_)) && !self.poll_creating {
                     self.poll_draft = Default::default();
                 }
+                if matches!(&dialog, Dialog::SchedulePoll) {
+                    self.poll_draft = match &self.schedule_draft.attachment {
+                        Some(crate::model::ScheduleAttachment::Poll(draft)) => draft.clone(),
+                        _ => Default::default(),
+                    };
+                }
+                if matches!(&dialog, Dialog::ScheduleTemplate) {
+                    if self.page != Page::Scheduled || !self.schedule_draft.can_use_picker() {
+                        return;
+                    }
+                    self.picker = None;
+                    if !self.schedule_template.loaded {
+                        self.backend.send(Command::LoadScheduleTemplate);
+                    }
+                }
                 if matches!(&dialog, Dialog::SendLocation(_)) {
                     self.location_draft.clear();
+                }
+                if matches!(&dialog, Dialog::ScheduleLocation) {
+                    self.location_draft = match &self.schedule_draft.attachment {
+                        Some(crate::model::ScheduleAttachment::Location(spot)) => {
+                            format!("{}, {}", spot.latitude, spot.longitude)
+                        }
+                        _ => String::new(),
+                    };
+                }
+                if matches!(&dialog, Dialog::ScheduleRecipients(_)) {
+                    self.schedule_draft.search.clear();
+                    ctx.memory_mut(|memory| {
+                        memory.request_focus(crate::ui::dialogs::schedule_recipient_search_id());
+                    });
                 }
                 if let Dialog::Forward { chat, messages } = &dialog {
                     self.forward_search.clear();
@@ -9284,6 +9558,9 @@ impl App {
                 self.dialog = Some(dialog);
             }
             Action::CloseDialog => {
+                if matches!(self.dialog, Some(Dialog::ScheduleRecipients(_))) {
+                    crate::ui::dialogs::restore_schedule_recipient_focus(ctx);
+                }
                 if matches!(self.dialog, Some(Dialog::ExportChat { .. }))
                     && self.chat_export.is_some()
                 {
@@ -9513,6 +9790,9 @@ impl App {
             Action::FocusChatList => {
                 // The list search takes over Escape and Enter from the chat's.
                 self.close_chat_search();
+                if self.page == Page::Scheduled {
+                    self.picker = None;
+                }
                 self.sidebar_visible = true;
                 self.page = Page::Chats;
                 self.focus_composer = false;
@@ -9521,6 +9801,9 @@ impl App {
                 self.mention_start = None;
             }
             Action::FocusSettingsSearch => {
+                if self.page == Page::Scheduled {
+                    self.picker = None;
+                }
                 self.page = Page::Settings;
                 self.focus_settings_search = true;
             }
@@ -9775,6 +10058,9 @@ impl App {
             Action::SetInterfaceLanguage(choice) => {
                 self.settings.interface_language = choice;
                 self.locale = crate::i18n::resolve(choice);
+                for account in &self.accounts {
+                    account.backend.set_locale(self.locale);
+                }
                 self.mark_settings_dirty();
             }
             Action::SetCustomTheme(filename) => {
@@ -10090,9 +10376,10 @@ impl App {
             Action::PairWithPhone(phone) => {
                 let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
                 if digits.len() < 7 {
-                    self.toast_error(
+                    self.toast_error(crate::i18n::gettext(
+                        self.locale,
                         "Enter the phone number with its country code, using digits only",
-                    );
+                    ));
                 } else {
                     self.backend.send(Command::PairWithPhone(digits));
                 }
@@ -10500,12 +10787,18 @@ impl App {
             self.attachment_missing(path);
         } else if allowed && path.is_file() {
             if let Err(error) = open(&path) {
-                self.toast_error(format!("Could not open the attachment: {error}"));
+                self.toast_error(
+                    crate::i18n::gettext(self.locale, "Could not open the attachment: {error}")
+                        .replace("{error}", &error.to_string()),
+                );
             } else {
                 self.video.hand_over(&path);
             }
         } else {
-            self.toast("For safety, open this file yourself from its folder");
+            self.toast(crate::i18n::gettext(
+                self.locale,
+                "For safety, open this file yourself from its folder",
+            ));
             if let Some(folder) = path.parent() {
                 self.actions.push(Action::OpenFolder(folder.to_owned()));
             }
@@ -10732,12 +11025,21 @@ impl App {
                 self.start_with_system = crate::autostart::switch(state);
                 if outcome.changed && matches!(state, fastframe_autostart::State::NeedsApproval(_))
                 {
-                    self.toast("Allow 4zap in System Settings, under Login Items.");
+                    self.toast(crate::i18n::gettext(
+                        self.locale,
+                        "Allow 4zap in System Settings, under Login Items.",
+                    ));
                 }
             }
             Err(error) => {
                 if outcome.changed {
-                    self.toast_error(format!("Could not change the login item: {error}"));
+                    self.toast_error(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Could not change the login item: {error}",
+                        )
+                        .replace("{error}", &error.to_string()),
+                    );
                 }
             }
         }
@@ -11569,7 +11871,10 @@ impl App {
         // Microphone errors name only the device and its stream, never what
         // was said, so the log keeps them for bug reports (#382).
         log::warn!("recording failed: {error}");
-        self.toast_error(format!("Could not record: {error}"));
+        self.toast_error(
+            crate::i18n::gettext(self.locale, "Could not record: {error}")
+                .replace("{error}", error),
+        );
     }
 
     /// Replace a macOS window when the selected theme needs a different surface.
@@ -12970,6 +13275,68 @@ mod tests {
     fn app() -> App {
         let root = std::env::temp_dir().join(format!("zapfast-app-{}", std::process::id()));
         App::headless(AppDirs::under(&root), Settings::default()).0
+    }
+
+    #[test]
+    fn scheduled_profile_name_prefix_uses_the_active_account_and_keeps_the_draft_plain() {
+        let mut app = app();
+        let (backend, mut commands) = Backend::recording();
+        app.backend = backend;
+        let ctx = egui::Context::default();
+        app.page = Page::Scheduled;
+        app.schedule_draft.refresh_suggested_time();
+        app.schedule_draft.recipients = vec!["123@s.whatsapp.net".into()];
+        app.schedule_draft.text = "Olá tudo bem?".into();
+        app.me_name = Some("Daniel Inácio".into());
+
+        app.apply(Action::ScheduleText, &ctx);
+        assert!(
+            matches!(commands.try_recv(), Ok(Command::ScheduleText { text, .. }) if text == "Olá tudo bem?")
+        );
+        app.apply_backend_event(Event::ScheduleSaved(false), true);
+        app.account_mut().settings.prepend_profile_name = true;
+        app.apply(Action::ScheduleText, &ctx);
+        assert!(
+            matches!(commands.try_recv(), Ok(Command::ScheduleText { text, .. }) if text == "*Daniel Inácio:*\nOlá tudo bem?")
+        );
+        assert_eq!(app.schedule_draft.text, "Olá tudo bem?");
+    }
+
+    #[test]
+    fn scheduled_drafts_refresh_suggestions_and_keep_manually_edited_times() {
+        let clock = |timestamp: &str| {
+            crate::util::fixed_clock::set(crate::util::fixed_clock::Clock {
+                now: timestamp.parse::<jiff::Timestamp>().unwrap().as_second(),
+                zone: jiff::tz::TimeZone::UTC,
+                twelve_hour: false,
+            })
+        };
+        let time = |hour, minute| jiff::civil::Time::new(hour, minute, 0, 0).ok();
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let _clock = clock("2026-12-04T09:15:00Z");
+        app.apply(Action::Open(Page::Scheduled), &ctx);
+        assert_eq!(
+            app.schedule_draft.date,
+            jiff::civil::Date::new(2026, 12, 4).ok()
+        );
+        assert_eq!(app.schedule_draft.time, time(9, 20));
+
+        let _clock = clock("2026-12-04T10:30:00Z");
+        app.apply(Action::Open(Page::Chats), &ctx);
+        app.apply(Action::Open(Page::Scheduled), &ctx);
+        assert_eq!(app.schedule_draft.time, time(10, 35));
+        app.schedule_draft.time = time(17, 55);
+        app.schedule_draft.date_time_edited = true;
+        app.apply(Action::Open(Page::Chats), &ctx);
+        app.apply(Action::Open(Page::Scheduled), &ctx);
+        assert_eq!(app.schedule_draft.time, time(17, 55));
+
+        app.apply_backend_event(Event::ScheduleSaved(false), true);
+        assert_eq!(app.schedule_draft.time, time(17, 55));
+        app.apply_backend_event(Event::ScheduleSaved(true), true);
+        assert_eq!(app.schedule_draft.time, time(10, 35));
+        assert!(!app.schedule_draft.date_time_edited);
     }
 
     #[test]

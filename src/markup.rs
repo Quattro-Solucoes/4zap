@@ -16,6 +16,32 @@ use crate::emoji;
 use crate::model::ComposerFormat;
 use crate::theme;
 
+/// Puts the linked account's name on its own line above authored text.
+pub(crate) fn with_profile_name(text: String, name: Option<&str>) -> String {
+    let Some(name) = name.filter(|_| !text.trim().is_empty()) else {
+        return text;
+    };
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    if name.is_empty() {
+        return text;
+    }
+    // A profile name must not turn a scheduled group message into an @all mention.
+    let name = if crate::mentions::has_everyone_token(&name) {
+        name.replace("@all", "@\u{2060}all")
+    } else {
+        name
+    };
+    let heading = if name.contains(['*', '_', '~', '`']) {
+        format!("{name}:\n")
+    } else {
+        format!("*{name}:*\n")
+    };
+    if text.starts_with(&heading) {
+        return text;
+    }
+    heading + &text
+}
+
 /// Update the markup and keep the edit together with its cursor position in
 /// the text field's undo history.
 pub(crate) fn format_editor(
@@ -1253,6 +1279,24 @@ const KNOWN_TLDS: &[&str] = &[
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn profile_name_prefix_adds_one_heading_and_leaves_blank_text_alone() {
+        let text = "Olá tudo bem?";
+        let signed = with_profile_name(text.into(), Some(" Daniel\nInácio "));
+        assert_eq!(signed, "*Daniel Inácio:*\nOlá tudo bem?");
+        assert_eq!(
+            with_profile_name(signed.clone(), Some("Daniel Inácio")),
+            signed
+        );
+        assert_eq!(with_profile_name(text.into(), None), text);
+        assert_eq!(with_profile_name(text.into(), Some(" \n ")), text);
+        assert_eq!(with_profile_name(String::new(), Some("Daniel Inácio")), "");
+        assert!(!crate::mentions::has_everyone_token(&with_profile_name(
+            text.into(),
+            Some("Daniel @all")
+        )));
+    }
 
     fn kinds(text: &str) -> Vec<(String, bool, bool, bool, bool)> {
         parse(text, &[])

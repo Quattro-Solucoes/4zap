@@ -28,7 +28,7 @@ pub mod pane;
 pub mod picker;
 pub mod polls;
 pub mod rail;
-mod schedule;
+pub(crate) mod schedule;
 pub mod settings;
 pub mod update;
 mod voice_bar;
@@ -42,6 +42,8 @@ use crate::model::{Action, Page, SidebarDisplayMode, ToastKind};
 use crate::theme::{self, Icon};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
+    crate::i18n::set_ui_locale(ui.ctx(), app.locale);
+    app.backend.set_locale(app.locale);
     let ctx = ui.ctx().clone();
     let ctx = &ctx;
     track_keyboard_focus(ctx);

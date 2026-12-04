@@ -14,12 +14,47 @@ include!(concat!(env!("OUT_DIR"), "/catalogs.rs"));
 
 /// Keeps the existing catalog keys while displaying the current product name.
 pub fn gettext(locale: Locale, source: &'static str) -> Cow<'static, str> {
-    let text = fastframe_i18n::gettext(locale, source);
+    gettext_runtime(locale, source)
+}
+
+pub(crate) fn gettext_runtime(locale: Locale, source: &str) -> Cow<'_, str> {
+    use fastframe_i18n::Locale as _;
+
+    let text = locale.catalog().map_or(Cow::Borrowed(source), |catalog| {
+        catalog.translate(source, None)
+    });
     if text.contains("ZapFast") {
         Cow::Owned(text.replace("ZapFast", "4zap"))
     } else {
         text
     }
+}
+
+/// Translates app-authored operation errors and keeps their diagnostic detail.
+pub(crate) fn runtime_error(locale: Locale, source: &str) -> String {
+    let translated = gettext_runtime(locale, source);
+    if translated == source
+        && let Some((message, detail)) = source.split_once(": ")
+    {
+        let key = format!("{message}: {{error}}");
+        let template = gettext_runtime(locale, &key);
+        if template != key {
+            return template.replace("{error}", detail);
+        }
+    }
+    translated.into_owned()
+}
+
+pub(crate) fn set_ui_locale(ctx: &egui::Context, locale: Locale) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("interface-locale"), locale));
+}
+
+/// Shared widgets without an app argument use the locale of their window.
+pub(crate) fn ui_text(ui: &egui::Ui, source: &'static str) -> Cow<'static, str> {
+    let locale = ui
+        .ctx()
+        .data(|data| data.get_temp::<Locale>(egui::Id::unique("interface-locale")));
+    gettext(locale.unwrap_or_default(), source)
 }
 
 /// The interface languages ZapFast knows about.
@@ -428,6 +463,39 @@ mod tests {
             Locale::PortugueseBrazil
         );
         assert_eq!(resolve(None), Locale::English);
+    }
+
+    #[test]
+    fn brazilian_portuguese_translates_worker_errors_and_keeps_their_details() {
+        assert_eq!(
+            gettext(Locale::PortugueseBrazil, "Back to chats"),
+            "Voltar às conversas"
+        );
+        assert_eq!(
+            runtime_error(
+                Locale::PortugueseBrazil,
+                "Could not save the attachment: fixture details"
+            ),
+            "Não foi possível salvar o anexo: fixture details"
+        );
+        assert_eq!(
+            runtime_error(Locale::PortugueseBrazil, "fixture diagnostic"),
+            "fixture diagnostic"
+        );
+    }
+
+    #[test]
+    fn brazilian_portuguese_translates_builtin_appearance_options() {
+        use crate::settings::{ThemeChoice, WallpaperColor};
+
+        let locale = Locale::PortugueseBrazil;
+        assert_eq!(ThemeChoice::System.label(locale), "Seguir o sistema");
+        assert_eq!(ThemeChoice::Dark.label(locale), "Escuro");
+        assert_eq!(
+            WallpaperColor::VeryLightGrey.label(locale),
+            "Cinza muito claro"
+        );
+        assert_eq!(WallpaperColor::Theme.label(locale), "Tema");
     }
 
     #[test]

@@ -62,6 +62,7 @@ mod poll_history;
 mod polls;
 mod prefetch;
 mod schedule;
+mod schedule_template;
 mod star_recovery;
 mod sticker_pace;
 mod stickers;
@@ -893,6 +894,7 @@ pub async fn run(
     mut inbox: mpsc::UnboundedReceiver<Command>,
     waker: Waker,
 ) {
+    let mut prepend_profile_name = false;
     let archive = loop {
         let path = dirs.archive_db();
         let opened = tokio::task::spawn_blocking(move || Archive::open(&path)).await;
@@ -911,6 +913,9 @@ pub async fn run(
                 // only once and would be lost if the keyring were locked.
                 loop {
                     match inbox.recv().await {
+                        Some(Command::PrependProfileName(enabled)) => {
+                            prepend_profile_name = enabled
+                        }
                         Some(Command::Reconnect) => break,
                         Some(Command::StartOverArchive) => {
                             match set_aside_unreadable_archive(&dirs) {
@@ -1001,6 +1006,8 @@ pub async fn run(
                 .set_meta(star_recovery::STARS_RECOVERED, "complete")
                 .is_ok());
     let mut worker = Worker {
+        locale: Default::default(),
+        prepend_profile_name,
         cache_drops_after_commit: Default::default(),
         privacy_ready: privacy_confirmed,
         privacy_confirmed,
@@ -1516,6 +1523,8 @@ enum AwaitingAck {
 }
 
 struct Worker {
+    locale: crate::i18n::Locale,
+    prepend_profile_name: bool,
     /// Cached files whose removal waits for the open archive batch to
     /// commit: should it roll back, their messages still point at them.
     cache_drops_after_commit: std::sync::Mutex<Vec<std::path::PathBuf>>,
@@ -4402,10 +4411,14 @@ impl Worker {
                         .as_ref()
                         .map(|message| format!(": {message}"))
                         .unwrap_or_default();
-                    self.emit(Event::Error(format!(
-                        "WhatsApp connection failed ({:?}){detail}",
-                        failure.reason
-                    )));
+                    self.emit(Event::Error(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "WhatsApp connection failed ({:?}){detail}",
+                        )
+                        .replace("{:?}", &format!("{:?}", failure.reason))
+                        .replace("{detail}", &detail),
+                    ));
                 }
             }
             E::StreamReplaced(_) => {
@@ -7527,12 +7540,13 @@ impl Worker {
                 self.emit_message(&chat, &message);
                 self.pump_poll_history();
             }
-            Command::CreatePoll { chat, draft } => self.create_poll(chat, draft),
+            Command::CreatePoll { chat, draft } => self.create_poll(chat, draft, None),
             Command::PollCreated {
                 chat,
                 draft,
                 result,
-            } => self.poll_created(chat, draft, result),
+                schedule,
+            } => self.poll_created(chat, draft, result, schedule),
             Command::VotePoll {
                 chat,
                 message,
@@ -7554,20 +7568,61 @@ impl Worker {
                 preview,
             } => self.send_text(chat, text, quoting, mentions, preview, None),
             Command::LoadScheduledTexts => self.emit_scheduled_texts(),
+            Command::InterfaceLocale(locale) => self.locale = locale,
+            Command::PrependProfileName(enabled) => self.prepend_profile_name = enabled,
+            Command::LoadScheduleTemplate => self.load_schedule_template(),
+            Command::SaveScheduleTemplate(config) => self.save_schedule_template(&config),
+            Command::PreviewScheduleTemplate { request, config } => {
+                self.preview_schedule_template(request, config)
+            }
+            Command::ScheduleTemplateResponse {
+                generation,
+                request,
+                result,
+            } => {
+                if generation == self.privacy_generation {
+                    self.emit(Event::ScheduleTemplatePreview { request, result });
+                }
+            }
             Command::ScheduleText {
                 recipients,
                 text,
+                attachment,
                 at,
                 repeat,
-            } => self.save_schedule(recipients, &text, at, repeat),
+            } => self.save_schedule(recipients, text, attachment, at, repeat),
             Command::CancelSchedule(id) => self.cancel_schedule(id),
+            Command::PickScheduledFiles { documents } => self.pick_scheduled_files(documents),
+            Command::ScheduledFilesSelected { generation, files } => {
+                if generation == self.privacy_generation {
+                    self.emit(Event::ScheduledFilesPicked(files));
+                }
+            }
+            Command::ScheduledFilesRead {
+                generation,
+                recipients,
+                at,
+                repeat,
+                payloads,
+            } => {
+                if generation == self.privacy_generation {
+                    self.save_scheduled_files(recipients, payloads, at, repeat);
+                }
+            }
+            Command::ScheduledFilePrepared {
+                generation,
+                id,
+                result,
+            } => {
+                self.scheduled_file_prepared(generation, id, result);
+            }
             Command::FetchLinkPreview { url } => self.fetch_link_preview(url),
             Command::SendLocation {
                 chat,
                 latitude,
                 longitude,
                 quoting,
-            } => self.send_location(chat, latitude, longitude, quoting),
+            } => self.send_location(chat, latitude, longitude, quoting, None),
             Command::ReplyInteractive {
                 chat,
                 message,
@@ -7832,9 +7887,10 @@ impl Worker {
             }
             Command::PickFiles { chat, documents } => {
                 let commands = self.commands.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     let paths = rfd::FileDialog::new()
-                        .set_title("Send to WhatsApp")
+                        .set_title(crate::i18n::gettext(locale, "Send to WhatsApp"))
                         .pick_files()
                         .unwrap_or_default();
                     let _ = commands.send(Command::Picked {
@@ -7974,10 +8030,14 @@ impl Worker {
             Command::PickChatSound(chat) => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     if let Some(path) = rfd::FileDialog::new()
-                        .set_title("Choose a notification sound")
-                        .add_filter("Audio", &["wav", "mp3", "ogg", "oga"])
+                        .set_title(crate::i18n::gettext(locale, "Choose a notification sound"))
+                        .add_filter(
+                            crate::i18n::gettext(locale, "Audio"),
+                            &["wav", "mp3", "ogg", "oga"],
+                        )
                         .pick_file()
                     {
                         let _ = events.send(Event::ChatSoundPicked { chat, path });
@@ -7988,9 +8048,13 @@ impl Worker {
             Command::PickDownloadFolder => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     if let Some(path) = rfd::FileDialog::new()
-                        .set_title("Choose a folder for downloads")
+                        .set_title(crate::i18n::gettext(
+                            locale,
+                            "Choose a folder for downloads",
+                        ))
                         .pick_folder()
                     {
                         let _ = events.send(Event::DownloadFolderPicked(path));
@@ -8002,10 +8066,14 @@ impl Worker {
                 let dirs = self.dirs.clone();
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     let Some(path) = rfd::FileDialog::new()
-                        .set_title("Choose a wallpaper image")
-                        .add_filter("Images", &["jpg", "jpeg", "png", "webp", "gif"])
+                        .set_title(crate::i18n::gettext(locale, "Choose a wallpaper image"))
+                        .add_filter(
+                            crate::i18n::gettext(locale, "Images"),
+                            &["jpg", "jpeg", "png", "webp", "gif"],
+                        )
                         .pick_file()
                     else {
                         return;
@@ -8021,10 +8089,14 @@ impl Worker {
                 let commands = self.commands.clone();
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     let Some(path) = rfd::FileDialog::new()
-                        .set_title("Choose a profile picture")
-                        .add_filter("Images", &["jpg", "jpeg", "png", "webp", "gif"])
+                        .set_title(crate::i18n::gettext(locale, "Choose a profile picture"))
+                        .add_filter(
+                            crate::i18n::gettext(locale, "Images"),
+                            &["jpg", "jpeg", "png", "webp", "gif"],
+                        )
                         .pick_file()
                     else {
                         return;
@@ -8093,10 +8165,14 @@ impl Worker {
                 let commands = self.commands.clone();
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     let Some(path) = rfd::FileDialog::new()
-                        .set_title("Choose a group photo")
-                        .add_filter("Images", &["jpg", "jpeg", "png", "webp", "gif"])
+                        .set_title(crate::i18n::gettext(locale, "Choose a group photo"))
+                        .add_filter(
+                            crate::i18n::gettext(locale, "Images"),
+                            &["jpg", "jpeg", "png", "webp", "gif"],
+                        )
                         .pick_file()
                     else {
                         return;
@@ -8175,10 +8251,14 @@ impl Worker {
             Command::PickNotificationSound { mention } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     if let Some(path) = rfd::FileDialog::new()
-                        .set_title("Choose a notification sound")
-                        .add_filter("Audio", &["wav", "mp3", "ogg", "oga"])
+                        .set_title(crate::i18n::gettext(locale, "Choose a notification sound"))
+                        .add_filter(
+                            crate::i18n::gettext(locale, "Audio"),
+                            &["wav", "mp3", "ogg", "oga"],
+                        )
                         .pick_file()
                     {
                         let _ = events.send(Event::NotificationSoundPicked { mention, path });
@@ -8189,9 +8269,10 @@ impl Worker {
             Command::SaveAttachmentAs { source, name } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     let mut dialog = rfd::FileDialog::new()
-                        .set_title("Save attachment")
+                        .set_title(crate::i18n::gettext(locale, "Save attachment"))
                         .set_file_name(&name);
                     if let Some(downloads) = directories::UserDirs::new()
                         .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
@@ -8203,12 +8284,12 @@ impl Worker {
                         return;
                     };
                     let event = match copy_unless_same_file(&source, &target) {
-                        Ok(()) => Event::Info(format!(
-                            "Saved {}",
-                            target.file_name().map_or_else(
+                        Ok(()) => Event::Info(crate::i18n::gettext(locale, "Saved {}").replace(
+                            "{}",
+                            &target.file_name().map_or_else(
                                 || name.clone(),
-                                |name| name.to_string_lossy().into_owned()
-                            )
+                                |name| name.to_string_lossy().into_owned(),
+                            ),
                         )),
                         Err(error) => {
                             Event::Error(format!("Could not save the attachment: {error}"))
@@ -8237,8 +8318,10 @@ impl Worker {
             Command::SaveAttachments { files } => {
                 let events = self.events.clone();
                 let waker = self.waker.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
-                    let mut dialog = rfd::FileDialog::new().set_title("Save album");
+                    let mut dialog = rfd::FileDialog::new()
+                        .set_title(crate::i18n::gettext(locale, "Save album"));
                     if let Some(downloads) = directories::UserDirs::new()
                         .and_then(|dirs| dirs.download_dir().map(Path::to_path_buf))
                     {
@@ -8256,13 +8339,20 @@ impl Worker {
                         }
                     }
                     let event = if failed.is_empty() {
-                        Event::Info(format!("Saved {saved} album attachments"))
+                        Event::Info(
+                            crate::i18n::gettext(locale, "Saved {saved} album attachments")
+                                .replace("{saved}", &saved.to_string()),
+                        )
                     } else {
-                        Event::Error(format!(
-                            "Saved {saved} album attachments; {} could not be saved: {}",
-                            failed.len(),
-                            failed.join("; ")
-                        ))
+                        Event::Error(
+                            crate::i18n::gettext(
+                                locale,
+                                "Saved {saved} album attachments; {} could not be saved: {}",
+                            )
+                            .replace("{saved}", &saved.to_string())
+                            .replacen("{}", &failed.len().to_string(), 1)
+                            .replacen("{}", &failed.join("; "), 1),
+                        )
                     };
                     let _ = events.send(event);
                     waker.wake();
@@ -8289,10 +8379,14 @@ impl Worker {
             }
             Command::PickStickerPicture => {
                 let commands = self.commands.clone();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     let result = match rfd::FileDialog::new()
-                        .set_title("Make a sticker")
-                        .add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "gif"])
+                        .set_title(crate::i18n::gettext(locale, "Make a sticker"))
+                        .add_filter(
+                            crate::i18n::gettext(locale, "Pictures"),
+                            &["png", "jpg", "jpeg", "webp", "gif"],
+                        )
                         .pick_file()
                     {
                         Some(path) => std::fs::read(&path)
@@ -8408,10 +8502,14 @@ impl Worker {
             Command::PickStickerArchive => {
                 let commands = self.commands.clone();
                 let packs = self.packs_dir();
+                let locale = self.locale;
                 tokio::task::spawn_blocking(move || {
                     let result = match rfd::FileDialog::new()
-                        .set_title("Add a sticker pack")
-                        .add_filter("Sticker packs", &["wastickers", "zip"])
+                        .set_title(crate::i18n::gettext(locale, "Add a sticker pack"))
+                        .add_filter(
+                            crate::i18n::gettext(locale, "Sticker packs"),
+                            &["wastickers", "zip"],
+                        )
                         .pick_file()
                     {
                         Some(path) => super::sticker_import::import_archive(&path, &packs),
@@ -8455,7 +8553,10 @@ impl Worker {
                 // Preserve the stored push name during contact updates.
                 let stored = self.archive.contact(&id).ok().flatten().unwrap_or(contact);
                 self.emit(Event::Contacts(vec![stored]));
-                self.emit(Event::Info(format!("Added {name} to contacts")));
+                self.emit(Event::Info(
+                    crate::i18n::gettext(self.locale, "Added {name} to contacts")
+                        .replace("{name}", &name),
+                ));
                 self.emit_chat(&id);
             }
             Command::NewContact {
@@ -8551,7 +8652,10 @@ impl Worker {
             Command::StickerPackImported { result } => match result {
                 Ok(name) => {
                     self.emit_stickers();
-                    self.emit(Event::Info(format!("Added sticker pack \"{name}\"")));
+                    self.emit(Event::Info(
+                        crate::i18n::gettext(self.locale, "Added sticker pack \"{name}\"")
+                            .replace("{name}", &name),
+                    ));
                 }
                 Err(error) if error.is_empty() => self.emit_stickers(),
                 Err(error) => {
@@ -9226,12 +9330,7 @@ impl Worker {
                 }
             }
             Command::Sent { chat, id, error } => {
-                let scheduled =
-                    self.archive
-                        .finish_scheduled_text(&id, error.is_none(), crate::util::now());
-                if matches!(scheduled, Ok(true)) {
-                    self.emit_scheduled_texts();
-                }
+                let scheduled = self.finish_schedule(&id, error.is_none());
                 let completed = self.interactive_sending.iter().find_map(
                     |((pending_chat, source), pending_id)| {
                         (pending_chat == &chat && pending_id == &id).then(|| source.clone())
@@ -9268,7 +9367,7 @@ impl Worker {
                 self.emit_chat(&chat);
                 self.advance_serial_forward(&id);
                 if let Some(error) = error
-                    && !matches!(scheduled, Ok(true))
+                    && !scheduled
                 {
                     self.emit(Event::Error(format!("Message not sent: {error}")));
                 }
@@ -9430,10 +9529,10 @@ impl Worker {
             return;
         }
         let Ok(subject) = whatsapp_rust::GroupSubject::new(name.clone()) else {
-            self.emit(Event::Error(format!(
-                "A group name can have at most {} characters.",
-                crate::model::GROUP_NAME_LIMIT
-            )));
+            self.emit(Event::Error(
+                crate::i18n::gettext(self.locale, "A group name can have at most {} characters.")
+                    .replace("{}", &crate::model::GROUP_NAME_LIMIT.to_string()),
+            ));
             return;
         };
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
@@ -9483,10 +9582,13 @@ impl Worker {
         } else if let Ok(text) = whatsapp_rust::GroupDescription::new(description.clone()) {
             Some(text)
         } else {
-            self.emit(Event::Error(format!(
-                "A group description can have at most {} characters.",
-                crate::model::GROUP_DESCRIPTION_LIMIT
-            )));
+            self.emit(Event::Error(
+                crate::i18n::gettext(
+                    self.locale,
+                    "A group description can have at most {} characters.",
+                )
+                .replace("{}", &crate::model::GROUP_DESCRIPTION_LIMIT.to_string()),
+            ));
             return;
         };
         let (Some(client), Some(jid)) = (self.client.clone(), Self::jid_of(&chat)) else {
@@ -9870,20 +9972,19 @@ impl Worker {
         if self.wants_mention_all(&chat, &text) {
             crate::mentions::push_everyone_id(&mut mentions);
         }
+        // Scheduled text already contains the signature chosen when it was saved.
+        let profile_name = if schedule.is_none() {
+            self.outgoing_profile_name()
+        } else {
+            None
+        };
         let (mut message, content, thumbnail) =
-            self.compose_text(text, context, &mentions, preview);
+            self.compose_text(text, context, &mentions, preview, profile_name);
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let mentions = self.mentions_of(&mentions);
         let id = client.generate_message_id().into_string();
-        if let Some(schedule) = schedule {
-            match self.archive.claim_scheduled_text(schedule, &id) {
-                Ok(true) => self.emit_scheduled_texts(),
-                Ok(false) => return,
-                Err(_) => {
-                    log::warn!("could not claim scheduled message");
-                    return;
-                }
-            }
+        if schedule.is_some_and(|schedule| !self.claim_schedule(schedule, &id)) {
+            return;
         }
         let row = Message {
             id: id.clone(),
@@ -9926,8 +10027,8 @@ impl Worker {
         context: Option<wa::ContextInfo>,
         mentions: &[String],
         preview: Option<crate::model::ComposedPreview>,
+        profile_name: Option<&str>,
     ) -> (wa::Message, Content, Option<Vec<u8>>) {
-        let mut message = outgoing_text(text.clone(), context, mentions);
         let matched = preview
             .filter(|_| !self.link_previews_disabled)
             .and_then(|preview| {
@@ -9936,6 +10037,8 @@ impl Worker {
                     == crate::safety::preview_url(&preview.preview.url).as_deref())
                 .then_some((link, preview))
             });
+        let text = crate::markup::with_profile_name(text, profile_name);
+        let mut message = outgoing_text(text.clone(), context, mentions);
         let Some((link, preview)) = matched else {
             return (message, Content::text(text), None);
         };
@@ -9949,6 +10052,12 @@ impl Worker {
             },
             thumbnail,
         )
+    }
+
+    fn outgoing_profile_name(&self) -> Option<&str> {
+        self.me_name
+            .as_deref()
+            .filter(|_| self.prepend_profile_name)
     }
 
     /// Reads the page behind a link for the composer, replacing a fetch still
@@ -9978,6 +10087,7 @@ impl Worker {
         latitude: f64,
         longitude: f64,
         quoting: Option<crate::model::ReplyTarget>,
+        schedule: Option<i64>,
     ) {
         let unsent = || Unsent::Location {
             latitude,
@@ -9998,6 +10108,9 @@ impl Worker {
         let mut message = outgoing_location(latitude, longitude, context);
         let expiration = self.apply_ephemeral(&chat, &mut message);
         let id = client.generate_message_id().into_string();
+        if schedule.is_some_and(|schedule| !self.claim_schedule(schedule, &id)) {
+            return;
+        }
         let row = Message {
             id: id.clone(),
             chat: chat.clone(),
@@ -11859,6 +11972,8 @@ impl Worker {
         {
             crate::mentions::push_everyone_id(&mut mentions);
         }
+        let caption = caption
+            .map(|text| crate::markup::with_profile_name(text, self.outgoing_profile_name()));
         for (index, path) in paths.into_iter().enumerate() {
             let client = client.clone();
             // Like the caption, the reply belongs to the first file.
@@ -11997,6 +12112,8 @@ impl Worker {
         {
             crate::mentions::push_everyone_id(&mut mentions);
         }
+        let caption = caption
+            .map(|text| crate::markup::with_profile_name(text, self.outgoing_profile_name()));
         let (previous, turn) = self.send_turn(&chat);
         let commands = self.commands.clone();
         let dir = self.dirs.media_cache_dir();
@@ -12102,7 +12219,16 @@ impl Worker {
                 .await
                 .map_err(|error| error.to_string())??;
                 let prepared = prepare_voice(&client, bytes, seconds, waveform, context).await?;
-                file_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new()).await
+                file_outbound(
+                    client.generate_message_id().into_string(),
+                    &chat,
+                    &me,
+                    &dir,
+                    prepared,
+                    None,
+                    Vec::new(),
+                )
+                .await
             }
             .await;
             match outcome {
@@ -12227,26 +12353,10 @@ impl Worker {
         let me = self.me();
         tokio::spawn(async move {
             let outcome = async {
-                let url = gif.mp4.clone();
-                let bytes = tokio::task::spawn_blocking(move || {
-                    crate::proxy::agent()
-                        .get(&url)
-                        .call()
-                        .and_then(|mut response| response.body_mut().read_to_vec())
-                        .map_err(|error| error.to_string())
-                })
-                .await
-                .map_err(|error| error.to_string())??;
-                let mut prepared =
-                    prepare_media(&client, bytes, "video/mp4", None, true, None).await?;
-                if let Content::Video { media, .. } = &mut prepared.content {
-                    media.width = Some(gif.width);
-                    media.height = Some(gif.height);
-                }
-                if let Some(video) = prepared.message.video_message.as_option_mut() {
-                    video.width = Some(gif.width);
-                    video.height = Some(gif.height);
-                }
+                let bytes = tokio::task::spawn_blocking(move || download_gif_bytes(&gif.mp4))
+                    .await
+                    .map_err(|error| error.to_string())??;
+                let prepared = prepare_gif(&client, bytes, gif.width, gif.height).await?;
                 quoted_outbound(&client, &chat, &me, &dir, prepared, None, Vec::new(), quote).await
             }
             .await;
@@ -14152,6 +14262,24 @@ async fn prepare_document(
 }
 
 /// Uploads a WebP sticker and builds its message without a library builder.
+async fn prepare_gif(
+    client: &Client,
+    bytes: Vec<u8>,
+    width: u32,
+    height: u32,
+) -> Result<Prepared, String> {
+    let mut prepared = prepare_media(client, bytes, "video/mp4", None, true, None).await?;
+    if let Content::Video { media, .. } = &mut prepared.content {
+        media.width = Some(width);
+        media.height = Some(height);
+    }
+    if let Some(video) = prepared.message.video_message.as_option_mut() {
+        video.width = Some(width);
+        video.height = Some(height);
+    }
+    Ok(prepared)
+}
+
 async fn prepare_sticker(client: &Client, bytes: Vec<u8>) -> Result<Prepared, String> {
     let (animated, width, height) = tokio::task::spawn_blocking({
         let bytes = bytes.clone();
@@ -14386,15 +14514,19 @@ fn gif_rendition(images: &serde_json::Value) -> Option<(String, &'static str)> {
 
 /// Downloads one GIF thumbnail, returning its path once written.
 fn fetch_gif(url: &str, path: &Path) -> Option<PathBuf> {
-    let bytes = crate::proxy::agent()
+    let bytes = download_gif_bytes(url).ok()?;
+    store_gif(path, &bytes)
+}
+
+fn download_gif_bytes(url: &str) -> Result<Vec<u8>, String> {
+    crate::proxy::agent()
         .get(url)
         .config()
         .timeout_global(Some(GIF_TIMEOUT))
         .build()
         .call()
         .and_then(|mut response| response.body_mut().read_to_vec())
-        .ok()?;
-    store_gif(path, &bytes)
+        .map_err(|error| error.to_string())
 }
 
 /// Stores a downloaded GIF thumbnail only after all of its bytes are on disk.
@@ -14426,7 +14558,8 @@ async fn quoted_outbound(
     quote: Option<(wa::ContextInfo, Quoted)>,
 ) -> Result<(Message, Vec<u8>), String> {
     let shown = attach_quote(&mut prepared.message, quote)?;
-    let (mut row, raw) = file_outbound(client, chat, me, dir, prepared, caption, mentions).await?;
+    let id = client.generate_message_id().into_string();
+    let (mut row, raw) = file_outbound(id, chat, me, dir, prepared, caption, mentions).await?;
     row.quoted = shown;
     Ok((row, raw))
 }
@@ -14526,7 +14659,7 @@ fn attachment_archive_raw(message: &wa::Message) -> Vec<u8> {
 }
 
 pub(super) async fn file_outbound(
-    client: &Client,
+    id: String,
     chat: &str,
     me: &str,
     dir: &Path,
@@ -14552,7 +14685,6 @@ pub(super) async fn file_outbound(
         }
     }
     add_mentions(&mut prepared.message, &mentions);
-    let id = client.generate_message_id().into_string();
     let mut content = prepared.content;
     let thumbnail = if prepared.message.is_view_once() {
         let once = crate::model::OnceMedia::of(&content)
@@ -18637,15 +18769,20 @@ mod tests {
     async fn outgoing_preview_is_attached_and_stored_only_for_the_first_link() {
         let (mut worker, _events, _, _) = receipt_tests::worker();
         let text = "see https://ex.com/a, ok".to_owned();
-        let (message, content, thumbnail) =
-            worker.compose_text(text.clone(), None, &[], Some(composed_preview()));
+        let (message, content, thumbnail) = worker.compose_text(
+            text.clone(),
+            None,
+            &[],
+            Some(composed_preview()),
+            Some("Daniel Inácio"),
+        );
         assert!(message.extended_text_message.is_set());
         assert!(matches!(
             content,
             Content::Text {
+                text: body,
                 preview: Some(_),
-                ..
-            }
+            } if body == "*Daniel Inácio:*\nsee https://ex.com/a, ok"
         ));
         assert_eq!(thumbnail, composed_preview().thumbnail);
         // A text whose first link changed carries no stale card.
@@ -18654,15 +18791,43 @@ mod tests {
             None,
             &[],
             Some(composed_preview()),
+            None,
         );
         assert!(!message.extended_text_message.is_set());
         assert!(matches!(content, Content::Text { preview: None, .. }));
         assert_eq!(thumbnail, None);
         worker.link_previews_disabled = true;
         let (message, _, thumbnail) =
-            worker.compose_text(text, None, &[], Some(composed_preview()));
+            worker.compose_text(text, None, &[], Some(composed_preview()), None);
         assert!(!message.extended_text_message.is_set());
         assert_eq!(thumbnail, None);
+    }
+
+    #[tokio::test]
+    async fn profile_name_prefix_is_opt_in_and_refused_text_does_not_include_it() {
+        let (mut worker, events, _, _) = receipt_tests::worker();
+        worker.me_name = Some("Daniel Inácio".into());
+        assert_eq!(worker.outgoing_profile_name(), None);
+        worker
+            .handle_command(Command::PrependProfileName(true))
+            .await;
+        assert_eq!(worker.outgoing_profile_name(), Some("Daniel Inácio"));
+
+        worker.send_text(
+            "123@s.whatsapp.net".into(),
+            "Olá tudo bem?".into(),
+            None,
+            vec![],
+            None,
+            None,
+        );
+        assert!(
+            events
+                .try_iter()
+                .any(|event| matches!(event, Event::SendRefused {
+            unsent: Unsent::Text(text), ..
+        } if text == "Olá tudo bem?"))
+        );
     }
 
     #[tokio::test]
@@ -20753,6 +20918,8 @@ mod receipt_tests {
         let root =
             std::env::temp_dir().join(format!("zapfast-worker-test-{}-{n}", std::process::id()));
         let worker = Worker {
+            locale: Default::default(),
+            prepend_profile_name: false,
             cache_drops_after_commit: Default::default(),
             privacy_ready: true,
             privacy_confirmed: true,

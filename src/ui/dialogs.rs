@@ -11,6 +11,20 @@ pub(crate) fn modal_id() -> egui::Id {
     egui::Id::unique("dialog")
 }
 
+pub(crate) fn schedule_recipient_search_id() -> egui::Id {
+    egui::Id::unique("schedule-recipient-search")
+}
+
+pub(super) fn schedule_recipient_trigger_key() -> egui::Id {
+    egui::Id::unique("schedule-recipient-trigger")
+}
+
+pub(crate) fn restore_schedule_recipient_focus(ctx: &egui::Context) {
+    if let Some(id) = ctx.data(|data| data.get_temp(schedule_recipient_trigger_key())) {
+        ctx.memory_mut(|memory| memory.request_focus(id));
+    }
+}
+
 pub fn show(app: &mut App, ctx: &egui::Context) {
     let Some(dialog) = app.dialog.clone() else {
         return;
@@ -23,7 +37,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         .inner_margin(Margin::same(
             if matches!(
                 dialog,
-                Dialog::Forward { .. } | Dialog::ConfirmCancelSchedule(_)
+                Dialog::Forward { .. }
+                    | Dialog::ScheduleRecipients(_)
+                    | Dialog::ConfirmCancelSchedule(_)
             ) {
                 12
             } else {
@@ -69,7 +85,7 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmRemoveStickerPack { .. } => 380.0,
                 Dialog::StickerPack => 420.0,
                 Dialog::StickerMaker => 400.0,
-                Dialog::Forward { .. } => {
+                Dialog::Forward { .. } | Dialog::ScheduleRecipients(_) => {
                     let width = ui.ctx().content_rect().width();
                     (width * 0.6)
                         .clamp(420.0, 760.0)
@@ -77,6 +93,12 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 }
                 Dialog::CreatePoll(_) => 420.0,
                 Dialog::SendLocation(_) => 420.0,
+                Dialog::ScheduleLocation | Dialog::SchedulePoll => {
+                    420.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+                }
+                Dialog::ScheduleTemplate => {
+                    520.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+                }
                 Dialog::PollResults { .. }
                 | Dialog::InteractiveList { .. }
                 | Dialog::MessageInfo { .. } => {
@@ -90,8 +112,11 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             });
             ui.spacing_mut().item_spacing.y = 8.0;
             match dialog {
-                Dialog::CreatePoll(chat) => super::polls::create(app, ui, &chat),
-                Dialog::SendLocation(chat) => super::locations::send(app, ui, &chat),
+                Dialog::CreatePoll(chat) => super::polls::create(app, ui, Some(&chat)),
+                Dialog::SendLocation(chat) => super::locations::send(app, ui, Some(&chat)),
+                Dialog::ScheduleLocation => super::locations::send(app, ui, None),
+                Dialog::SchedulePoll => super::polls::create(app, ui, None),
+                Dialog::ScheduleTemplate => super::schedule::api_template::dialog(app, ui),
                 Dialog::PollResults { chat, message } => {
                     super::polls::results(app, ui, &chat, &message)
                 }
@@ -114,6 +139,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 Dialog::ConfirmLockChat(id) => confirm_lock_chat(app, ui, &id),
                 Dialog::ConfirmDeleteChat(id) => confirm_delete_chat(app, ui, &id),
                 Dialog::ConfirmClearChat(id) => confirm_clear_chat(app, ui, &id),
+                Dialog::ScheduleRecipients(selected) => {
+                    super::schedule::recipient_dialog(app, ui, &selected);
+                }
                 Dialog::ConfirmCancelSchedule(id) => {
                     egui::ScrollArea::vertical()
                         .max_height((ui.ctx().content_rect().height() - 44.0).max(1.0))
@@ -722,7 +750,6 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
         .collect();
     chats.sort_by_key(|chat| std::cmp::Reverse(chat.last_activity));
 
-    let row_height = 52.0;
     let max_height = (footer_rect.top() - ui.cursor().top() - 8.0).max(1.0);
     // With room for one recipient a click swaps it; otherwise a full list
     // takes no more.
@@ -733,79 +760,20 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
         .max_height(max_height)
         .min_scrolled_height(0.0)
         .auto_shrink([false, false])
-        .show_rows(ui, row_height, chats.len(), |ui, range| {
+        .show_rows(ui, RECIPIENT_ROW_HEIGHT, chats.len(), |ui, range| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for chat in &chats[range] {
                 let title = app.chat_title(chat);
-                let (rect, response) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), row_height), Sense::click());
-                theme::reveal_focus(&response);
-                response.widget_info(|| {
-                    egui::WidgetInfo::selected(
-                        egui::Role::Button,
-                        ui.is_enabled(),
-                        app.forward_recipients.contains(&chat.id),
-                        &title,
-                    )
-                });
+                let selected = app.forward_recipients.contains(&chat.id);
+                let (rect, clicked) =
+                    recipient_row(app, ui, &chat.id, &title, selected, !full || selected);
                 #[cfg(any(test, feature = "demo"))]
                 ui.ctx().data_mut(|data| {
                     data.insert_temp(egui::Id::unique(("forward-recipient", &chat.id)), rect)
                 });
-                let selected = app.forward_recipients.contains(&chat.id);
-                let blocked = full && !selected;
-                if ui.is_rect_visible(rect) {
-                    if (response.hovered() && !blocked) || selected {
-                        super::widgets::dialog_row_highlight(ui, rect, palette.surface_hover);
-                    }
-                    let check = egui::Rect::from_center_size(
-                        pos2(rect.right() - 18.0, rect.center().y),
-                        egui::Vec2::splat(20.0),
-                    );
-                    if super::widgets::round_check(
-                        ui, &palette, check, &chat.id, selected, !blocked, &title,
-                    ) {
-                        app.actions
-                            .push(Action::ToggleForwardRecipient(chat.id.clone()));
-                    }
-                    let avatar = egui::Rect::from_center_size(
-                        pos2(rect.left() + 23.0, rect.center().y),
-                        egui::Vec2::splat(38.0),
-                    );
-                    let picture = app.avatar(&chat.id);
-                    super::widgets::paint_avatar(
-                        ui,
-                        &palette,
-                        avatar,
-                        &title,
-                        &chat.id,
-                        picture.as_deref(),
-                    );
-                    let line = super::widgets::line(
-                        ui,
-                        &title,
-                        theme::medium(14.5),
-                        palette.text,
-                        rect.width() - 90.0,
-                        1,
-                    );
-                    let colour = if blocked {
-                        palette.secondary
-                    } else {
-                        palette.text
-                    };
-                    line.paint(
-                        ui,
-                        pos2(rect.left() + 50.0, rect.center().y - line.size().y / 2.0),
-                        colour,
-                    );
-                }
-                let response = if blocked {
-                    response
-                } else {
-                    response.on_hover_cursor(egui::CursorIcon::PointingHand)
-                };
-                if response.clicked() && !blocked {
+                #[cfg(not(any(test, feature = "demo")))]
+                let _ = rect;
+                if clicked {
                     app.actions
                         .push(Action::ToggleForwardRecipient(chat.id.clone()));
                 }
@@ -813,7 +781,7 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
             if chats.is_empty() {
                 theme::text(
                     ui,
-                    "No writable chats found",
+                    crate::i18n::gettext(app.locale, "No writable chats found"),
                     theme::regular(13.5),
                     palette.secondary,
                 );
@@ -828,6 +796,80 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     });
     #[cfg(not(any(test, feature = "demo")))]
     let _ = list;
+}
+
+pub(super) const RECIPIENT_ROW_HEIGHT: f32 = 52.0;
+
+pub(super) fn recipient_row(
+    app: &mut App,
+    ui: &mut egui::Ui,
+    id: &str,
+    title: &str,
+    selected: bool,
+    enabled: bool,
+) -> (Rect, bool) {
+    let palette = app.palette;
+    let (rect, _) = ui.allocate_exact_size(
+        vec2(ui.available_width(), RECIPIENT_ROW_HEIGHT),
+        Sense::hover(),
+    );
+    let response = ui.interact(
+        rect,
+        ui.scope_id().with(("recipient-row", id)),
+        Sense::click(),
+    );
+    theme::reveal_focus(&response);
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::Role::Button,
+            enabled && ui.is_enabled(),
+            selected,
+            title,
+        )
+    });
+    if !ui.is_rect_visible(rect) {
+        return (rect, false);
+    }
+    if (response.hovered() && enabled) || selected {
+        super::widgets::dialog_row_highlight(ui, rect, palette.surface_hover);
+    }
+    let check = Rect::from_center_size(
+        pos2(rect.right() - 18.0, rect.center().y),
+        egui::Vec2::splat(20.0),
+    );
+    let checked = super::widgets::round_check(ui, &palette, check, id, selected, enabled, title);
+    let avatar = Rect::from_center_size(
+        pos2(rect.left() + 23.0, rect.center().y),
+        egui::Vec2::splat(38.0),
+    );
+    let picture = app.avatar(id);
+    super::widgets::paint_avatar(ui, &palette, avatar, title, id, picture.as_deref());
+    let color = if enabled {
+        palette.text
+    } else {
+        palette.secondary
+    };
+    let line = super::widgets::line(
+        ui,
+        title,
+        theme::medium(14.5),
+        color,
+        (rect.width() - 90.0).max(1.0),
+        1,
+    );
+    line.paint(
+        ui,
+        pos2(rect.left() + 50.0, rect.center().y - line.size().y / 2.0),
+        color,
+    );
+    (
+        rect,
+        checked
+            || (enabled
+                && response
+                    .on_hover_cursor(egui::CursorIcon::PointingHand)
+                    .clicked()),
+    )
 }
 
 fn forward_footer(app: &mut App, ui: &mut egui::Ui) {
@@ -952,7 +994,7 @@ pub(crate) fn forwardable(chat: &crate::model::Chat) -> bool {
     chat.can_send() && !chat.locked
 }
 
-fn title(ui: &mut egui::Ui, app: &mut App, label: &str) {
+pub(super) fn title(ui: &mut egui::Ui, app: &mut App, label: &str) {
     let palette = app.palette;
     ui.horizontal(|ui| {
         theme::text(ui, label, theme::bold(18.0), palette.text);
@@ -1473,7 +1515,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
         });
     app.sticker_draft = Some(draft);
     ui.add_space(10.0);
-    let can_send = app.open_chat.is_some();
+    let can_send = app.open_chat.is_some() && app.page != crate::model::Page::Scheduled;
     ui.horizontal(|ui| {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if can_send

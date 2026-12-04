@@ -33,3 +33,15 @@ src/group_admin.rs
 src/ui/polls.rs
 src/ui/update.rs
 src/a11y.rs
+src/backend/worker.rs
+src/backend/worker/chat_export.rs
+src/backend/worker/new_group.rs
+src/backend/worker/stickers.rs
+src/blocking.rs
+src/ui/attachment_preview.rs
+src/ui/blocking.rs
+src/ui/chat_export.rs
+src/ui/schedule.rs
+src/ui/schedule/filters.rs
+src/ui/voice_bar.rs
+src/theme.rs

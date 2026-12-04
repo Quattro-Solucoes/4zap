@@ -1120,7 +1120,7 @@ pub fn search_field(
             15.0,
             palette.secondary,
             palette.text,
-            "Clear",
+            &crate::i18n::ui_text(ui, "Clear"),
         )
         .clicked()
         {

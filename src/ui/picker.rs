@@ -12,7 +12,9 @@ use egui::{
 use crate::app::App;
 use crate::emoji;
 use crate::i18n::gettext;
-use crate::model::{Action, Dialog, PickerTab, StickerPack, StickerShelf};
+use crate::model::{
+    Action, Dialog, Page, PickerTab, ScheduleAttachment, StickerPack, StickerShelf,
+};
 use crate::theme::{self, Icon, Palette};
 
 use super::conversation;
@@ -47,6 +49,11 @@ pub(crate) fn reaction_area_id() -> egui::Id {
 /// The animation cache of the GIF tab's playing tiles.
 pub(crate) fn gif_animations() -> egui::Id {
     egui::Id::unique("gif-picker")
+}
+
+#[cfg(test)]
+pub(crate) fn first_gif_tile_id() -> egui::Id {
+    egui::Id::unique("first-gif-tile")
 }
 
 /// Whether the GIF tab is what the picker draws this pass.
@@ -88,7 +95,25 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
     let x = anchor
         .left()
         .clamp(screen.left() + 8.0, (screen.right() - WIDTH - 8.0).max(8.0));
-    let y = (anchor.top() - HEIGHT - 10.0).max(screen.top() + 8.0);
+    let (height, y) = if app.page == Page::Scheduled {
+        let margin = f32::from(FRAME_MARGIN) * 2.0 + 2.0;
+        let above = anchor.top() - screen.top() - 16.0;
+        let below = screen.bottom() - anchor.bottom() - 16.0;
+        let above_anchor = above >= HEIGHT + margin || above >= below;
+        let room = if above_anchor { above } else { below };
+        let height = (room - margin).clamp(130.0, HEIGHT);
+        let y = if above_anchor {
+            (anchor.top() - height - margin - 8.0).max(screen.top() + 8.0)
+        } else {
+            anchor.bottom() + 8.0
+        };
+        (height, y)
+    } else {
+        (
+            HEIGHT,
+            (anchor.top() - HEIGHT - 10.0).max(screen.top() + 8.0),
+        )
+    };
     let area = egui::Area::new(area_id())
         .fixed_pos(pos2(x, y))
         .order(egui::Order::Foreground)
@@ -101,9 +126,9 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
                 .shadow(palette.float_shadow())
                 .show(ui, |ui| {
                     ui.set_width(WIDTH);
-                    ui.set_height(HEIGHT);
+                    ui.set_height(height);
                     ui.spacing_mut().item_spacing.y = 6.0;
-                    let body_height = HEIGHT - 44.0;
+                    let body_height = height - 44.0;
                     ui.allocate_ui_with_layout(
                         vec2(WIDTH, body_height),
                         egui::Layout::top_down(egui::Align::Min),
@@ -155,7 +180,15 @@ fn tabs(app: &mut App, ui: &mut egui::Ui, palette: &Palette, current: PickerTab)
             + spacing * (entries.len() as f32 - 1.0);
         ui.add_space((ui.available_width() - total).max(0.0) / 2.0);
         for (tab, icon, label) in entries {
-            if theme::soft_button(ui, palette, Some(icon), label, tab == current).clicked()
+            let enabled = app.page != Page::Scheduled
+                || tab == PickerTab::Emoji
+                || app.schedule_draft.attachment.is_none();
+            if ui
+                .add_enabled_ui(enabled, |ui| {
+                    theme::soft_button(ui, palette, Some(icon), label, tab == current)
+                })
+                .inner
+                .clicked()
                 && tab != current
             {
                 app.actions.push(Action::TogglePicker(tab));
@@ -404,7 +437,11 @@ fn emoji_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             if let Some(emoji) =
                 emoji_grid(app, ui, palette, "emoji-search", "emoji-grid", "Recent")
             {
-                app.actions.push(Action::InsertEmoji(emoji));
+                app.actions.push(if app.page == Page::Scheduled {
+                    Action::InsertScheduledEmoji(emoji)
+                } else {
+                    Action::InsertEmoji(emoji)
+                });
             }
         },
     );
@@ -1100,6 +1137,18 @@ fn gif_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
                             (gif.height.max(1) as f32 / gif.width.max(1) as f32).clamp(0.5, 1.4);
                         let size = vec2(tile_width, (tile_width * ratio).min(150.0));
                         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                        #[cfg(test)]
+                        if results.first().is_some_and(|first| first.id == gif.id) {
+                            ui.ctx()
+                                .data_mut(|data| data.insert_temp(first_gif_tile_id(), rect));
+                        }
+                        response.widget_info(|| {
+                            egui::WidgetInfo::labeled(
+                                egui::Role::Button,
+                                ui.is_enabled(),
+                                gettext(app.locale, "Select GIF"),
+                            )
+                        });
                         if ui.is_rect_visible(rect) {
                             ui.painter().rect_filled(rect, 6.0, palette.surface);
                             if !app.gif_pending
@@ -1183,7 +1232,11 @@ fn gif_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
             }
         });
     if let Some(gif) = picked {
-        app.actions.push(Action::SendGif(gif));
+        app.actions.push(if app.page == Page::Scheduled {
+            Action::SetScheduleAttachment(Some(ScheduleAttachment::Gif(gif)))
+        } else {
+            Action::SendGif(gif)
+        });
     }
 }
 
@@ -1418,7 +1471,8 @@ fn sticker_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
                         if remove.clicked() {
                             delete_pack = Some((pack.name.clone(), pack.dir.clone()));
                         }
-                        if !pack.stickers.is_empty()
+                        if app.page != Page::Scheduled
+                            && !pack.stickers.is_empty()
                             && theme::icon_button(
                                 ui,
                                 Icon::Forward,
@@ -1475,7 +1529,11 @@ fn sticker_tab(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
         }
     }
     if let Some(path) = choices.send {
-        app.actions.push(Action::SendSticker(path));
+        app.actions.push(if app.page == Page::Scheduled {
+            Action::SetScheduleAttachment(Some(ScheduleAttachment::Sticker(path)))
+        } else {
+            Action::SendSticker(path)
+        });
     }
     if let Some(path) = choices.save {
         app.actions.push(Action::SaveSticker(path));
@@ -1833,6 +1891,11 @@ fn paint_tile(
             sticker_picture(ui, path, shown);
         }
     }
+}
+
+pub(super) fn scheduled_preview(ui: &mut egui::Ui, palette: &Palette, path: &Path) {
+    let (rect, response) = ui.allocate_exact_size(vec2(72.0, 72.0), Sense::hover());
+    paint_tile(ui, palette, path, rect, response.hovered(), true);
 }
 
 /// Sticker tiles to look at, as in a shared pack before adding it.

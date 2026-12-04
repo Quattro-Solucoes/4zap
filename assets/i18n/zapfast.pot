@@ -3871,3 +3871,865 @@ msgstr ""
 #: src/a11y.rs:362
 msgid "not sent"
 msgstr ""
+
+#: src/ui/dialogs.rs:1553
+msgid "4zap keeps your unreadable archive as a separate file, creates a new one, and asks you to link again. Linking again brings back recent history from your phone. Afterwards, remove the previous entry for this computer under Linked devices on your phone."
+msgstr ""
+
+#: src/backend/worker.rs:9576
+msgid "A group description can have at most {} characters."
+msgstr ""
+
+#: src/backend/worker.rs:9525
+msgid "A group name can have at most {} characters."
+msgstr ""
+
+#: src/app.rs:3231
+msgid "AI assistant"
+msgstr ""
+
+#: src/backend/worker.rs:8501
+msgid "Add a sticker pack"
+msgstr ""
+
+#: src/ui/attachment_preview.rs:151 src/ui/attachment_preview.rs:155
+msgid "Add attachments"
+msgstr ""
+
+#: src/backend/worker/stickers.rs:1065 src/backend/worker.rs:8649
+msgid "Added sticker pack \"{name}\""
+msgstr ""
+
+#: src/backend/worker.rs:8550
+msgid "Added {name} to contacts"
+msgstr ""
+
+#: src/app.rs:11014
+msgid "Allow 4zap in System Settings, under Login Items."
+msgstr ""
+
+#: src/ui/chats.rs:951
+msgid "Archived chats appear here."
+msgstr ""
+
+#: src/ui/attachment_preview.rs:237
+msgid "Attachment {}"
+msgstr ""
+
+#: src/ui/settings.rs:263
+msgid "Back (Esc)"
+msgstr ""
+
+#: src/app.rs:5278
+msgid "Back online"
+msgstr ""
+
+#: src/ui/chats.rs:179 src/ui/chats.rs:200 src/ui/chats.rs:518 src/ui/chats.rs:539 src/ui/conversation.rs:988
+msgid "Back to chats"
+msgstr ""
+
+#: src/ui/settings.rs:1278
+msgid "Back to settings"
+msgstr ""
+
+#: src/ui/blocking.rs:86
+msgid "Block"
+msgstr ""
+
+#: src/ui/blocking.rs:15
+msgid "Block contact"
+msgstr ""
+
+#: src/ui/blocking.rs:76
+msgid "Block contact?"
+msgstr ""
+
+#: src/ui/blocking.rs:81
+msgid "Block {name}? You will no longer receive their direct messages or calls. This keeps your chat history."
+msgstr ""
+
+#: src/ui/conversation.rs:1692 src/ui/conversation.rs:2600
+msgid "Cancel reply (Esc)"
+msgstr ""
+
+#: src/backend/worker/chat_export.rs:106
+msgid "Chat export"
+msgstr ""
+
+#: src/backend/worker/chat_export.rs:110
+msgid "Chat with attachments"
+msgstr ""
+
+#: src/ui/chats.rs:963
+msgid "Choose All to see every chat."
+msgstr ""
+
+#: src/backend/worker.rs:8047
+msgid "Choose a folder for downloads"
+msgstr ""
+
+#: src/backend/worker/new_group.rs:27 src/backend/worker.rs:8164
+msgid "Choose a group photo"
+msgstr ""
+
+#: src/backend/worker.rs:8029 src/backend/worker.rs:8250
+msgid "Choose a notification sound"
+msgstr ""
+
+#: src/backend/worker.rs:8088
+msgid "Choose a profile picture"
+msgstr ""
+
+#: src/backend/worker.rs:8065
+msgid "Choose a wallpaper image"
+msgstr ""
+
+#: src/ui/settings.rs:674
+msgid "Closing the window keeps ZapFast in the Dock. Quit with Ctrl+Q."
+msgstr ""
+
+#: src/blocking.rs:17 src/ui/blocking.rs:117
+msgid "Connect to WhatsApp to block or unblock contacts."
+msgstr ""
+
+#: src/ui/chats.rs:1286
+msgid "Contacts"
+msgstr ""
+
+#: src/app.rs:8453
+msgid "Copied"
+msgstr ""
+
+#: src/app.rs:2118 src/app.rs:2129
+msgid "Could not add an account: {error}"
+msgstr ""
+
+#: src/app.rs:11023
+msgid "Could not change the login item: {error}"
+msgstr ""
+
+#: src/blocking.rs:19
+msgid "Could not change this contact's block. Try again, or use WhatsApp on your phone."
+msgstr ""
+
+#: src/ui/blocking.rs:128
+msgid "Could not load blocked contacts."
+msgstr ""
+
+#: src/app.rs:10777
+msgid "Could not open the attachment: {error}"
+msgstr ""
+
+#: src/app.rs:8404
+msgid "Could not open the folder: {error}"
+msgstr ""
+
+#: src/app.rs:11861
+msgid "Could not record: {error}"
+msgstr ""
+
+#: src/ui/conversation.rs:12146
+msgid "Discard"
+msgstr ""
+
+#: src/ui/attachment_preview.rs:316
+msgid "Discard attachments"
+msgstr ""
+
+#: src/ui/conversation.rs:9664
+msgid "Download card image"
+msgstr ""
+
+#: src/ui/conversation.rs:9484
+msgid "Downloading"
+msgstr ""
+
+#: src/ui/conversation.rs:9662
+msgid "Downloading card image"
+msgstr ""
+
+#: src/ui/attachment_preview.rs:327
+msgid "Edit picture"
+msgstr ""
+
+#: src/ui/conversation.rs:2549
+msgid "Editing message"
+msgstr ""
+
+#: src/ui/conversation.rs:1833
+msgid "Emoji, GIFs, and stickers"
+msgstr ""
+
+#: src/app.rs:10367
+msgid "Enter the phone number with its country code, using digits only"
+msgstr ""
+
+#: src/backend/worker/chat_export.rs:103 src/ui/chat_export.rs:13
+msgid "Export chat"
+msgstr ""
+
+#: src/ui/chat_export.rs:21
+msgid "Exported files are not encrypted. Locked chats cannot be exported."
+msgstr ""
+
+#: src/ui/chat_export.rs:45
+msgid "Exporting…"
+msgstr ""
+
+#: src/ui/chat_export.rs:64
+msgid "Export…"
+msgstr ""
+
+#: src/ui/conversation.rs:9487
+msgid "Failed: {error}"
+msgstr ""
+
+#: src/app.rs:10784
+msgid "For safety, open this file yourself from its folder"
+msgstr ""
+
+#: src/ui/conversation.rs:6718
+msgid "Forwarded"
+msgstr ""
+
+#: src/ui/conversation.rs:1082
+msgid "Group"
+msgstr ""
+
+#: src/app.rs:8103
+msgid "History is already being requested for this chat"
+msgstr ""
+
+#: src/app.rs:4682
+msgid "History loaded"
+msgstr ""
+
+#: src/ui/chat_export.rs:32
+msgid "Include downloaded attachments (ZIP)"
+msgstr ""
+
+#: src/ui/dialogs.rs:1814
+msgid "Join"
+msgstr ""
+
+#: src/ui/dialogs.rs:1796
+msgid "Join the call?"
+msgstr ""
+
+#: src/ui/conversation.rs:4703
+msgid "Loading messages from your phone…"
+msgstr ""
+
+#: src/ui/conversation.rs:4692
+msgid "Loading older messages from your phone…"
+msgstr ""
+
+#: src/ui/chats.rs:967
+msgid "Loading your chats"
+msgstr ""
+
+#: src/ui/chats.rs:1150
+msgid "Lock a chat from its context menu to hide it here."
+msgstr ""
+
+#: src/ui/info.rs:941
+msgid "Members ({count})"
+msgstr ""
+
+#: src/ui/chats.rs:1280
+msgid "Messages"
+msgstr ""
+
+#: src/ui/chats.rs:662
+msgid "Mute all channels"
+msgstr ""
+
+#: src/ui/info.rs:551
+msgid "Muted"
+msgstr ""
+
+#: src/ui/info.rs:553
+msgid "Muted until {time}"
+msgstr ""
+
+#: src/ui/chats.rs:396
+msgid "New chat (⌘N)"
+msgstr ""
+
+#: src/ui/conversation.rs:4635
+msgid "Newest message"
+msgstr ""
+
+#: src/ui/blocking.rs:147
+msgid "No blocked contacts"
+msgstr ""
+
+#: src/ui/chats.rs:957
+msgid "No channels"
+msgstr ""
+
+#: src/ui/chats.rs:972
+msgid "No chats yet"
+msgstr ""
+
+#: src/ui/chats.rs:959
+msgid "No groups"
+msgstr ""
+
+#: src/ui/chats.rs:1149
+msgid "No locked chats"
+msgstr ""
+
+#: src/ui/conversation.rs:4709
+msgid "No messages here yet"
+msgstr ""
+
+#: src/ui/chats.rs:956
+msgid "No private chats"
+msgstr ""
+
+#: src/ui/chats.rs:1225
+msgid "No results"
+msgstr ""
+
+#: src/ui/chats.rs:955
+msgid "No unread chats"
+msgstr ""
+
+#: src/ui/dialogs.rs:784
+msgid "No writable chats found"
+msgstr ""
+
+#: src/ui/conversation.rs:6811 src/ui/conversation.rs:6905 src/ui/conversation.rs:7078
+msgid "Not sent"
+msgstr ""
+
+#: src/ui/chats.rs:950
+msgid "Nothing archived"
+msgstr ""
+
+#: src/ui/conversation.rs:1648
+msgid "Only admins can send messages"
+msgstr ""
+
+#: src/app.rs:6960 src/app.rs:7117
+msgid "Open a chat first"
+msgstr ""
+
+#: src/ui/conversation.rs:9657
+msgid "Open card image"
+msgstr ""
+
+#: src/ui/attachment_preview.rs:233
+msgid "Photo {}"
+msgstr ""
+
+#: src/backend/worker.rs:8380
+msgid "Pictures"
+msgstr ""
+
+#: src/ui/conversation.rs:5680
+msgid "Playback speed {speed}"
+msgstr ""
+
+#: src/ui/chats.rs:968
+msgid "Receiving history from your phone."
+msgstr ""
+
+#: src/ui/conversation.rs:2147
+msgid "Record a voice message"
+msgstr ""
+
+#: src/ui/attachment_preview.rs:275
+msgid "Remove attachment"
+msgstr ""
+
+#: src/ui/conversation.rs:2587
+msgid "Replying to {name}"
+msgstr ""
+
+#: src/app.rs:4817
+msgid "Request sent. An admin must approve it before you join."
+msgstr ""
+
+#: src/app.rs:8115
+msgid "Requesting earlier messages from your phone"
+msgstr ""
+
+#: src/ui/conversation.rs:9659
+msgid "Retry card image download"
+msgstr ""
+
+#: src/backend/worker.rs:8317
+msgid "Save album"
+msgstr ""
+
+#: src/ui/chat_export.rs:20
+msgid "Save all messages stored on this computer. Missing history and attachments will not be downloaded."
+msgstr ""
+
+#: src/backend/worker.rs:8268
+msgid "Save attachment"
+msgstr ""
+
+#: src/backend/worker.rs:8336
+msgid "Saved {saved} album attachments"
+msgstr ""
+
+#: src/backend/worker.rs:8341
+msgid "Saved {saved} album attachments; {} could not be saved: {}"
+msgstr ""
+
+#: src/backend/worker.rs:8280
+msgid "Saved {}"
+msgstr ""
+
+#: src/ui/picker.rs:1149
+msgid "Select GIF"
+msgstr ""
+
+#: src/backend/worker.rs:7886
+msgid "Send to WhatsApp"
+msgstr ""
+
+#: src/app.rs:9320
+msgid "Sending GIF…"
+msgstr ""
+
+#: src/ui/settings.rs:1284
+msgid "Set chat wallpaper"
+msgstr ""
+
+#: src/ui/settings.rs:673
+msgid "Show in the menu bar"
+msgstr ""
+
+#: src/ui/rail.rs:277
+msgid "Show the chat list (Ctrl+B)"
+msgstr ""
+
+#: src/backend/worker.rs:8503
+msgid "Sticker packs"
+msgstr ""
+
+#: src/ui/voice_bar.rs:77
+msgid "Stop"
+msgstr ""
+
+#: src/ui/conversation.rs:2557
+msgid "Stop editing (Esc)"
+msgstr ""
+
+#: src/backend/worker/chat_export.rs:112
+msgid "Text file"
+msgstr ""
+
+#: src/app.rs:8409
+msgid "The folder is unavailable"
+msgstr ""
+
+#: src/app.rs:5360
+msgid "This device was unlinked from your phone"
+msgstr ""
+
+#: src/ui/dialogs.rs:1799
+msgid "This link joins a video call. Your microphone and camera turn on as you join."
+msgstr ""
+
+#: src/ui/dialogs.rs:1804
+msgid "This link joins a voice call. Your microphone turns on as you join."
+msgstr ""
+
+#: src/app.rs:8435
+msgid "This link type cannot be opened from 4zap"
+msgstr ""
+
+#: src/ui/conversation.rs:6963 src/ui/conversation.rs:7156
+msgid "This message could not be sent, and 4zap will not retry it. Send it again yourself."
+msgstr ""
+
+#: src/ui/chats.rs:1226
+msgid "Try another name, number, or message text."
+msgstr ""
+
+#: src/ui/blocking.rs:88 src/ui/blocking.rs:152
+msgid "Unblock"
+msgstr ""
+
+#: src/ui/blocking.rs:13
+msgid "Unblock contact"
+msgstr ""
+
+#: src/ui/blocking.rs:78
+msgid "Unblock contact?"
+msgstr ""
+
+#: src/ui/blocking.rs:83
+msgid "Unblock {name}? You will be able to exchange messages and calls again."
+msgstr ""
+
+#: src/ui/chats.rs:657
+msgid "Unmute all channels"
+msgstr ""
+
+#: src/ui/chats.rs:973
+msgid "Use New chat to message a contact or yourself."
+msgstr ""
+
+#: src/ui/labels.rs:120
+msgid "View all"
+msgstr ""
+
+#: src/ui/voice_bar.rs:137
+msgid "Voice message playing in {chat}"
+msgstr ""
+
+#: src/ui/chats.rs:1840 src/ui/chats.rs:2441
+msgid "Voice message speed"
+msgstr ""
+
+#: src/backend/worker.rs:4409
+msgid "WhatsApp connection failed ({:?}){detail}"
+msgstr ""
+
+#: src/app.rs:9413
+msgid "You can only pin {count} chats"
+msgstr ""
+
+#: src/ui/conversation.rs:1092 src/ui/info.rs:537
+msgid "online"
+msgstr ""
+
+#: src/ui/chats.rs:1701 src/ui/conversation.rs:1074
+msgid "typing…"
+msgstr ""
+
+#: src/ui/chat_export.rs:48
+msgid "{messages} messages, {files} attachments; {missing} unavailable"
+msgstr ""
+
+#: src/ui/conversation.rs:1062
+msgid "{names} and {last} are typing…"
+msgstr ""
+
+#: src/ui/chats.rs:1696 src/ui/conversation.rs:1061
+msgid "{name} is typing…"
+msgstr ""
+
+#: src/ui/chats.rs:2339
+msgid "{title}, unread"
+msgstr ""
+
+#: src/ui/chats.rs:2343
+msgid "{title}, {count} unread message"
+msgid_plural "{title}, {count} unread messages"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/chats.rs:2341
+msgid "{title}, {count} unread message, mentioned you"
+msgid_plural "{title}, {count} unread messages, mentioned you"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/ui/info.rs:1162
+msgid "{} group in common"
+msgid_plural "{} groups in common"
+msgstr[0] ""
+msgstr[1] ""
+
+#: src/util.rs:804
+msgctxt "month in a date"
+msgid "April"
+msgstr ""
+
+#: src/util.rs:808
+msgctxt "month in a date"
+msgid "August"
+msgstr ""
+
+#: src/util.rs:812
+msgctxt "month in a date"
+msgid "December"
+msgstr ""
+
+#: src/util.rs:802
+msgctxt "month in a date"
+msgid "February"
+msgstr ""
+
+#: src/util.rs:801
+msgctxt "month in a date"
+msgid "January"
+msgstr ""
+
+#: src/util.rs:807
+msgctxt "month in a date"
+msgid "July"
+msgstr ""
+
+#: src/util.rs:806
+msgctxt "month in a date"
+msgid "June"
+msgstr ""
+
+#: src/util.rs:803
+msgctxt "month in a date"
+msgid "March"
+msgstr ""
+
+#: src/util.rs:805
+msgctxt "month in a date"
+msgid "May"
+msgstr ""
+
+#: src/util.rs:811
+msgctxt "month in a date"
+msgid "November"
+msgstr ""
+
+#: src/util.rs:810
+msgctxt "month in a date"
+msgid "October"
+msgstr ""
+
+#: src/util.rs:809
+msgctxt "month in a date"
+msgid "September"
+msgstr ""
+
+#: src/settings.rs:51
+msgid "Dark"
+msgstr ""
+
+#: src/settings.rs:53
+msgid "Follow system"
+msgstr ""
+
+#: src/settings.rs:52
+msgid "Light"
+msgstr ""
+
+#: src/ui/settings.rs:1369
+msgid "Wallpaper preview"
+msgstr ""
+
+#: src/settings.rs:208
+msgid "Beige"
+msgstr ""
+
+#: src/settings.rs:222
+msgid "Bittersweet"
+msgstr ""
+
+#: src/settings.rs:236
+msgid "Black"
+msgstr ""
+
+#: src/settings.rs:245
+msgid "Black Magic"
+msgstr ""
+
+#: src/settings.rs:253
+msgid "Black Pearl"
+msgstr ""
+
+#: src/settings.rs:241
+msgid "Black Russian"
+msgstr ""
+
+#: src/settings.rs:252
+msgid "Blue Whale"
+msgstr ""
+
+#: src/settings.rs:227
+msgid "Breaker Bay"
+msgstr ""
+
+#: src/settings.rs:226
+msgid "Buccaneer"
+msgstr ""
+
+#: src/settings.rs:234
+msgid "Canary"
+msgstr ""
+
+#: src/settings.rs:219
+msgid "Cape honey"
+msgstr ""
+
+#: src/settings.rs:220
+msgid "Caramel"
+msgstr ""
+
+#: src/settings.rs:238
+msgid "Cardin Green"
+msgstr ""
+
+#: src/settings.rs:231
+msgid "Cinder"
+msgstr ""
+
+#: src/settings.rs:246
+msgid "Cocoa Brown"
+msgstr ""
+
+#: src/settings.rs:209
+msgid "Cruise"
+msgstr ""
+
+#: src/theme.rs:55
+msgid "Custom themes could not be loaded. Run zapfast reload-themes to try again."
+msgstr ""
+
+#: src/settings.rs:251
+msgid "Cyprus"
+msgstr ""
+
+#: src/settings.rs:213
+msgid "Downy"
+msgstr ""
+
+#: src/settings.rs:230
+msgid "Fiord"
+msgstr ""
+
+#: src/settings.rs:225
+msgid "Flamingo"
+msgstr ""
+
+#: src/settings.rs:212
+msgid "Hawkes Blue"
+msgstr ""
+
+#: src/theme.rs:38
+msgid "Loading local themes…"
+msgstr ""
+
+#: src/settings.rs:244
+msgid "Maire"
+msgstr ""
+
+#: src/settings.rs:256
+msgid "Maire 2"
+msgstr ""
+
+#: src/settings.rs:224
+msgid "Mandarin Orange"
+msgstr ""
+
+#: src/settings.rs:243
+msgid "Marshland"
+msgstr ""
+
+#: src/settings.rs:211
+msgid "Monte Carlo"
+msgstr ""
+
+#: src/settings.rs:242
+msgid "Nero"
+msgstr ""
+
+#: src/settings.rs:237
+msgid "Nordic"
+msgstr ""
+
+#: src/theme.rs:49
+msgid "Only 128 custom palettes can be listed. Keep fewer JSON files in the themes folder to see the rest."
+msgstr ""
+
+#: src/settings.rs:217
+msgid "Orinoco"
+msgstr ""
+
+#: src/settings.rs:228
+msgid "Pelorous"
+msgstr ""
+
+#: src/settings.rs:215
+msgid "Quartz"
+msgstr ""
+
+#: src/settings.rs:223
+msgid "Radical red"
+msgstr ""
+
+#: src/settings.rs:221
+msgid "Rose bud"
+msgstr ""
+
+#: src/settings.rs:210
+msgid "Scandal"
+msgstr ""
+
+#: src/settings.rs:214
+msgid "Seagull"
+msgstr ""
+
+#: src/settings.rs:248
+msgid "Seal Brown"
+msgstr ""
+
+#: src/settings.rs:249
+msgid "Seal Brown Darker"
+msgstr ""
+
+#: src/settings.rs:250
+msgid "Seal Brown Light"
+msgstr ""
+
+#: src/settings.rs:233
+msgid "Solitude"
+msgstr ""
+
+#: src/settings.rs:239
+msgid "Tangaroa"
+msgstr ""
+
+#: src/theme.rs:52
+msgid "The Omarchy palette could not be loaded. Keeping the last usable appearance. See the log for details."
+msgstr ""
+
+#: src/theme.rs:40
+msgid "The selected theme is unavailable. Keeping the last usable appearance. See the log for details."
+msgstr ""
+
+#: src/theme.rs:43
+msgid "The themes folder could not be read. See the log for details."
+msgstr ""
+
+#: src/theme.rs:46
+msgid "The themes folder has more than 512 entries. Keep fewer files there to list the custom palettes."
+msgstr ""
+
+#: src/settings.rs:240
+msgid "Tiber"
+msgstr ""
+
+#: src/settings.rs:232 src/settings.rs:254
+msgid "Tolopea"
+msgstr ""
+
+#: src/settings.rs:229
+msgid "Tory Blue"
+msgstr ""
+
+#: src/settings.rs:218
+msgid "Tusk"
+msgstr ""
+
+#: src/settings.rs:216
+msgid "Very light grey"
+msgstr ""
+
+#: src/settings.rs:235
+msgid "Willow Brook"
+msgstr ""
+
+#: src/settings.rs:247
+msgid "Wood Bark"
+msgstr ""
+
+#: src/settings.rs:255
+msgid "Woodsmoke"
+msgstr ""

@@ -10,13 +10,17 @@ use jiff::civil::{Date, Time};
 use crate::app::App;
 use crate::i18n::{Locale, gettext};
 use crate::model::{
-    Action, ChatKind, ComposerFormat, Page, RepeatUnit, ScheduleRepeat, ScheduleStatus,
-    ScheduledText,
+    AccountId, Action, ChatId, ChatKind, ComposerFormat, Dialog, Page, PickerTab, RepeatUnit,
+    ScheduleAttachment, ScheduleRepeat, ScheduleStatus, ScheduledText,
 };
 use crate::theme::{self, Icon, Palette};
 use crate::util::{self, now, schedule_stamp, schedule_time, search_key, search_matches};
 
 use super::{calendar, widgets};
+
+pub(super) mod api_template;
+mod filters;
+mod pagination;
 
 const STATUS_COLUMN_WIDTH: f32 = 122.0;
 const RECORDS_TABLE_MIN_WIDTH: f32 = 720.0;
@@ -28,7 +32,11 @@ fn portuguese(locale: Locale) -> bool {
     )
 }
 
-fn text(locale: Locale, english: &'static str, portuguese_text: &'static str) -> Cow<'static, str> {
+pub(crate) fn text(
+    locale: Locale,
+    english: &'static str,
+    portuguese_text: &'static str,
+) -> Cow<'static, str> {
     if portuguese(locale) {
         portuguese_text.into()
     } else {
@@ -97,17 +105,20 @@ pub(super) fn show(app: &mut App, ui: &mut Ui) {
 
 fn form(app: &mut App, ui: &mut Ui, palette: &Palette) {
     let locale = app.locale;
+    let id = editor_id(&app.account().id);
+    let picker_open = app.picker.is_some();
     Frame::new()
         .fill(palette.surface)
         .corner_radius(12.0)
         .inner_margin(Margin::same(14))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.strong(text(locale, "Recipients", "Destinatários"));
-            recipients(app, ui, palette);
+            let heading = required_label(ui, palette, &text(locale, "Recipients", "Destinatários"));
+            recipients(app, ui, palette, heading.id);
             ui.add_space(12.0);
             let offline = app.backend.is_offline();
             let draft = &mut app.schedule_draft;
+            let previous_date_time = (draft.date, draft.time);
             if ui.available_width() >= 320.0 {
                 ui.columns(2, |columns| {
                     date_picker(&mut columns[0], palette, locale, &mut draft.date);
@@ -117,6 +128,7 @@ fn form(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 date_picker(ui, palette, locale, &mut draft.date);
                 time_picker(ui, palette, locale, &mut draft.time);
             }
+            draft.date_time_edited |= previous_date_time != (draft.date, draft.time);
             let valid_time = schedule_time(draft.date, draft.time).is_some_and(|at| at > now());
             let invalid_time = draft.date.is_some() && draft.time.is_some() && !valid_time;
             if invalid_time {
@@ -128,13 +140,40 @@ fn form(app: &mut App, ui: &mut Ui, palette: &Palette) {
             ui.add_space(10.0);
             recurrence(ui, palette, locale, &mut draft.repeat);
             ui.add_space(12.0);
-            let label = ui.strong(text(locale, "Message", "Mensagem"));
-            message_editor(ui, palette, locale, &mut draft.text).labelled_by(label.id);
-
             let saving = draft.saving;
+            let picking_files = draft.picking_files;
+            let mut actions = Vec::new();
+            let mut picker_anchor = None;
+            ui.add_enabled_ui(!saving && !picking_files, |ui| {
+                let heading = ui.horizontal(|ui| {
+                    let heading = required_label(ui, palette, &text(locale, "Message", "Mensagem"));
+                    if draft.can_use_picker() {
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if theme::soft_button(ui, palette, Some(Icon::Code), "API", false).clicked() {
+                                actions.push(Action::ShowDialog(Dialog::ScheduleTemplate));
+                            }
+                        });
+                    }
+                    heading
+                }).inner;
+                picker_anchor = attachment_controls(ui, palette, locale, draft.attachment.as_ref(),
+                    draft.can_use_picker().then_some(picker_open), &mut actions);
+                match &draft.attachment {
+                    None => {
+                        required_field(message_editor(ui, palette, locale, id, &mut draft.text), heading.id);
+                    }
+                    Some(ScheduleAttachment::Files(_)) => {
+                        let label = ui.label(text(locale, "Caption (optional)", "Legenda (opcional)"));
+                        message_editor(ui, palette, locale, id, &mut draft.text).labelled_by(label.id);
+                    }
+                    Some(_) => {}
+                }
+            });
             let has_recipients = !draft.recipients.is_empty();
-            let has_message = !draft.text.trim().is_empty();
-            let can_save = !offline && has_recipients && has_message && valid_time;
+            let has_message = draft.has_message();
+            let can_save = !offline && !picking_files && has_recipients && has_message && valid_time;
+            app.picker_anchor = picker_anchor;
+            app.actions.extend(actions);
             ui.add_space(8.0);
             let note = text(
                 locale,
@@ -169,7 +208,7 @@ fn form(app: &mut App, ui: &mut Ui, palette: &Palette) {
                 } else if !valid_time && !invalid_time {
                     Some(text(locale, "Choose a date and time.", "Escolha a data e o horário."))
                 } else if !has_message && !invalid_time {
-                    Some(text(locale, "Write a message.", "Escreva uma mensagem."))
+                    Some(text(locale, "Write a message or add content.", "Escreva uma mensagem ou adicione conteúdo."))
                 } else {
                     None
                 };
@@ -185,16 +224,194 @@ fn form(app: &mut App, ui: &mut Ui, palette: &Palette) {
         });
 }
 
+fn attachment_controls(
+    ui: &mut Ui,
+    palette: &Palette,
+    locale: Locale,
+    attachment: Option<&ScheduleAttachment>,
+    picker_open: Option<bool>,
+    actions: &mut Vec<Action>,
+) -> Option<Rect> {
+    let mut anchor = None;
+    ui.horizontal_wrapped(|ui| {
+        if let Some(open) = picker_open {
+            let button = theme::icon_button(
+                ui,
+                Icon::Smile,
+                22.0,
+                if open {
+                    palette.accent
+                } else {
+                    palette.secondary
+                },
+                palette.text,
+                &text(
+                    locale,
+                    "Emoji, GIFs, and stickers",
+                    "Emojis, GIFs e figurinhas",
+                ),
+            );
+            theme::focus_outline(ui, button.id, button.rect, 5.0);
+            anchor = ui.is_rect_visible(button.rect).then_some(button.rect);
+            if button.clicked() {
+                actions.push(if open {
+                    Action::ClosePicker
+                } else {
+                    Action::TogglePicker(PickerTab::Emoji)
+                });
+            }
+        }
+        if matches!(attachment, None | Some(ScheduleAttachment::Files(_))) {
+            for (documents, icon, label) in [
+                (false, Icon::Paperclip, text(locale, "Files", "Arquivos")),
+                (
+                    true,
+                    Icon::FileText,
+                    text(locale, "Documents", "Documentos"),
+                ),
+            ] {
+                if theme::soft_button(ui, palette, Some(icon), &label, false).clicked() {
+                    actions.push(Action::PickScheduleFiles { documents });
+                }
+            }
+        }
+        if matches!(attachment, None | Some(ScheduleAttachment::Location(_)))
+            && theme::soft_button(
+                ui,
+                palette,
+                Some(Icon::MapPin),
+                &text(locale, "Location", "Localização"),
+                attachment.is_some(),
+            )
+            .clicked()
+        {
+            actions.push(Action::ShowDialog(Dialog::ScheduleLocation));
+        }
+        if matches!(attachment, None | Some(ScheduleAttachment::Poll(_)))
+            && theme::soft_button(
+                ui,
+                palette,
+                Some(Icon::ListChecks),
+                &text(locale, "Poll", "Enquete"),
+                attachment.is_some(),
+            )
+            .clicked()
+        {
+            actions.push(Action::ShowDialog(Dialog::SchedulePoll));
+        }
+    });
+    let remove = text(locale, "Remove", "Remover");
+    let mut row = |ui: &mut Ui, label: &str, action| {
+        ui.horizontal(|ui| {
+            if theme::icon_button(ui, Icon::X, 14.0, palette.secondary, palette.text, &remove)
+                .clicked()
+            {
+                actions.push(action);
+            }
+            ui.add(egui::Label::new(label).truncate())
+                .on_hover_text(label);
+        });
+    };
+    match attachment {
+        Some(ScheduleAttachment::Files(files)) => {
+            for (index, file) in files.iter().enumerate() {
+                let name = file
+                    .path
+                    .file_name()
+                    .unwrap_or(file.path.as_os_str())
+                    .to_string_lossy();
+                let label = if file.document {
+                    format!("{} · {name}", text(locale, "Document", "Documento"))
+                } else {
+                    name.into_owned()
+                };
+                ui.push_id(index, |ui| {
+                    row(ui, &label, Action::RemoveScheduleFile(index))
+                });
+            }
+        }
+        Some(ScheduleAttachment::Location(spot)) => {
+            row(ui, &spot.text(), Action::SetScheduleAttachment(None))
+        }
+        Some(ScheduleAttachment::Poll(poll)) => {
+            row(ui, &poll.question, Action::SetScheduleAttachment(None))
+        }
+        Some(ScheduleAttachment::Sticker(path)) => {
+            let label = text(locale, "Sticker", "Figurinha");
+            row(ui, &label, Action::SetScheduleAttachment(None));
+            super::picker::scheduled_preview(ui, palette, path);
+        }
+        Some(ScheduleAttachment::Gif(gif)) => {
+            row(ui, "GIF", Action::SetScheduleAttachment(None));
+            if let Some(path) = &gif.still {
+                super::picker::scheduled_preview(ui, palette, path);
+            }
+        }
+        None => {}
+    }
+    ui.add_space(4.0);
+    anchor
+}
+
+fn required_label(ui: &mut Ui, palette: &Palette, label: &str) -> egui::Response {
+    let color = theme::readable_on(palette.surface, palette.danger, palette.text, 4.5);
+    let mut job = egui::text::LayoutJob::default();
+    for part in [
+        RichText::new(label).strong(),
+        RichText::new("\u{a0}*").strong().color(color),
+    ] {
+        part.append_to(
+            &mut job,
+            ui.style(),
+            egui::FontSelection::Default,
+            Align::Center,
+        );
+    }
+    ui.add(egui::Label::new(job).wrap())
+}
+
+fn required_field(response: egui::Response, label: egui::Id) -> egui::Response {
+    let response = response.labelled_by(label);
+    response
+        .ctx
+        .accesskit_node_builder(response.id, |node| node.set_required());
+    response
+}
+
+pub(crate) fn editor_id(account: &AccountId) -> egui::Id {
+    egui::Id::unique(("scheduled-message", account))
+}
+
+pub(crate) fn insert_emoji(ctx: &egui::Context, id: egui::Id, draft: &mut String, emoji: &str) {
+    use egui::text::{CCursor, CCursorRange};
+
+    let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+    let selection_id = id.with("format-selection");
+    let selection = ctx.data(|data| data.get_temp::<CCursorRange>(selection_id));
+    let at = selection.map_or_else(|| draft.chars().count(), |range| range.primary.index.0);
+    let at = at.min(draft.chars().count());
+    let byte = draft
+        .char_indices()
+        .nth(at)
+        .map_or(draft.len(), |(byte, _)| byte);
+    draft.insert_str(byte, emoji);
+    let selection = CCursorRange::one(CCursor::new(at + emoji.chars().count()));
+    state.cursor.set_char_range(Some(selection));
+    egui::TextEdit::store_state(ctx, id, state);
+    ctx.data_mut(|data| data.insert_temp(selection_id, selection));
+    ctx.memory_mut(|memory| memory.request_focus(id));
+}
+
 fn message_editor(
     ui: &mut Ui,
     palette: &Palette,
     locale: Locale,
+    id: egui::Id,
     draft: &mut String,
 ) -> egui::Response {
     use ComposerFormat::*;
     use egui::text::{CCursor, CCursorRange};
 
-    let id = ui.make_persistent_id("scheduled-message");
     let buttons = [
         (Bold, Icon::Bold, text(locale, "Bold", "Negrito")),
         (Italic, Icon::Italic, text(locale, "Italic", "Itálico")),
@@ -265,7 +482,7 @@ fn message_editor(
                 .id(id)
                 .frame(Frame::new().inner_margin(Margin::symmetric(8, 6)))
                 .desired_width(ui.available_width())
-                .desired_rows(3)
+                .desired_rows(6)
                 .show(ui)
         })
         .inner;
@@ -304,19 +521,24 @@ fn picker_button(ui: &mut Ui, palette: &Palette, icon: Icon, label: &str) -> egu
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+fn date_label(locale: Locale, date: Date) -> String {
+    if portuguese(locale) {
+        format!("{:02}/{:02}/{}", date.day(), date.month(), date.year())
+    } else {
+        date.to_string()
+    }
+}
+
 fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Option<Date>) {
-    let heading = ui.strong(text(locale, "Date", "Data"));
+    let heading = required_label(ui, palette, &text(locale, "Date", "Data"));
     let label = chosen.map_or_else(
         || text(locale, "Select date", "Selecionar data").into_owned(),
-        |date| {
-            if portuguese(locale) {
-                format!("{:02}/{:02}/{}", date.day(), date.month(), date.year())
-            } else {
-                date.to_string()
-            }
-        },
+        |date| date_label(locale, date),
     );
-    let button = picker_button(ui, palette, Icon::Calendar, &label).labelled_by(heading.id);
+    let button = required_field(
+        picker_button(ui, palette, Icon::Calendar, &label),
+        heading.id,
+    );
     let today = util::today();
     let id = button.id.with("month");
     if button.clicked() {
@@ -384,7 +606,7 @@ fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Opti
                         locale,
                         "schedule-day",
                         month,
-                        *chosen,
+                        chosen.map(|date| date..=date),
                         |day| day >= today,
                     )
                 })
@@ -397,12 +619,12 @@ fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Opti
 }
 
 fn time_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Option<Time>) {
-    let heading = ui.strong(text(locale, "Time", "Horário"));
+    let heading = required_label(ui, palette, &text(locale, "Time", "Horário"));
     let label = chosen.map_or_else(
         || text(locale, "Select time", "Selecionar horário").into_owned(),
         |time| format!("{:02}:{:02}", time.hour(), time.minute()),
     );
-    let button = picker_button(ui, palette, Icon::Clock, &label).labelled_by(heading.id);
+    let button = required_field(picker_button(ui, palette, Icon::Clock, &label), heading.id);
     let opened = button.clicked();
     let id = button.id.with("time");
     if opened {
@@ -483,13 +705,21 @@ fn repeat_unit(locale: Locale, unit: RepeatUnit, singular: bool) -> Cow<'static,
 
 fn recurrence(ui: &mut Ui, palette: &Palette, locale: Locale, repeat: &mut Option<ScheduleRepeat>) {
     let mut enabled = repeat.is_some();
-    if ui
-        .checkbox(
-            &mut enabled,
-            text(locale, "Repeat message", "Repetir mensagem"),
-        )
-        .changed()
-    {
+    let label = text(locale, "Repeat message", "Repetir mensagem");
+    let (_, changed) = egui::Sides::new().shrink_left().wrap().show(
+        ui,
+        |ui| ui.label(label.as_ref()),
+        |ui| {
+            let response = widgets::switch(ui, palette, &mut enabled);
+            theme::reveal_focus(&response);
+            theme::focus_outline(ui, response.id, response.rect, response.rect.height() / 2.0);
+            response.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Switch, ui.is_enabled(), enabled, &label)
+            });
+            response.changed()
+        },
+    );
+    if changed {
         *repeat = enabled.then_some(ScheduleRepeat {
             every: NonZeroU32::MIN,
             unit: RepeatUnit::Days,
@@ -530,155 +760,212 @@ fn recurrence(ui: &mut Ui, palette: &Palette, locale: Locale, repeat: &mut Optio
     }
 }
 
-fn recipients(app: &mut App, ui: &mut Ui, palette: &Palette) {
+fn recipients(app: &mut App, ui: &mut Ui, palette: &Palette, heading: egui::Id) {
     let locale = app.locale;
-    let popup_id = ui.make_persistent_id("scheduled-recipients-menu");
-    let chosen = &app.schedule_draft.recipients;
-    let mut remove = None;
-    let button = Frame::new()
+    let mut remove_recipient = None;
+    Frame::new()
         .fill(palette.panel)
         .corner_radius(6.0)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let chosen = &app.schedule_draft.recipients;
             if !chosen.is_empty() {
                 ui.add_space(6.0);
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(6.0);
-                    for (index, id) in chosen.iter().enumerate() {
+                    for id in chosen {
                         let name = if app.chat(id).is_some_and(|chat| chat.locked) {
                             text(locale, "Locked chat", "Conversa trancada").into_owned()
                         } else {
                             app.chat_title_of(id)
                         };
-                        let remove_button = ui.add(
-                            egui::Button::image_and_text(Icon::X.image(palette.text, 14.0), name)
+                        ui.push_id(id, |ui| {
+                            let remove = ui.add(
+                                egui::Button::image_and_text(
+                                    Icon::X.image(palette.text, 14.0),
+                                    name,
+                                )
                                 .selected(true)
                                 .wrap(),
-                        );
-                        theme::reveal_focus(&remove_button);
-                        if remove_button
-                            .on_hover_text(text(locale, "Remove recipient", "Remover destinatário"))
-                            .clicked()
-                        {
-                            remove = Some(index);
-                        }
-                    }
-                });
-            }
-            ui.push_id("scheduled-recipients-trigger", |ui| {
-                picker_button(
-                    ui,
-                    palette,
-                    Icon::ChevronDown,
-                    &text(
-                        locale,
-                        "Add contacts or groups",
-                        "Adicionar contatos ou grupos",
-                    ),
-                )
-            })
-            .inner
-        })
-        .inner;
-    if let Some(index) = remove {
-        app.schedule_draft.recipients.remove(index);
-    }
-    let frame = widgets::menu_frame(palette);
-    let width = (button.rect.width() - frame.total_margin().sum().x).max(1.0);
-    egui::Popup::menu(&button)
-        .id(popup_id)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
-        .frame(frame)
-        .width(width)
-        .show(|ui| {
-            let search = ui.add(
-                egui::TextEdit::singleline(&mut app.schedule_draft.search)
-                    .desired_width(f32::INFINITY)
-                    .background_color(palette.panel)
-                    .hint_text(text(
-                        locale,
-                        "Search contacts and groups",
-                        "Buscar contatos e grupos",
-                    )),
-            );
-            if button.clicked() {
-                search.request_focus();
-            }
-            ui.add_space(5.0);
-            let needle = search_key(app.schedule_draft.search.trim());
-            let mut choices: Vec<_> = app
-                .chats
-                .iter()
-                .filter(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group))
-                .filter(|chat| !chat.locked && chat.can_send() && !app.blocklist.contains(&chat.id))
-                .map(|chat| (chat.id.clone(), app.chat_title(chat)))
-                .collect();
-            choices.extend(
-                super::dialogs::contact_choices(app, &needle)
-                    .into_iter()
-                    .filter(|contact| {
-                        app.chat(&contact.id).is_none() && !app.blocklist.contains(&contact.id)
-                    })
-                    .map(|contact| {
-                        let name = app.display_name(&contact.id);
-                        (contact.id, name)
-                    }),
-            );
-            choices.retain(|(id, name)| {
-                needle.is_empty()
-                    || search_matches(&search_key(name), &needle)
-                    || id.contains(&needle)
-            });
-            choices.sort_by_cached_key(|(_, name)| search_key(name));
-            if choices.is_empty() {
-                ui.label(text(locale, "No results", "Nenhum resultado"));
-            }
-            egui::ScrollArea::vertical()
-                .max_height((ui.ctx().content_rect().height() - 72.0).clamp(32.0, 240.0))
-                .show(ui, |ui| {
-                    for (id, name) in choices {
-                        let index = app
-                            .schedule_draft
-                            .recipients
-                            .iter()
-                            .position(|chosen| chosen == &id);
-                        let mut selected = index.is_some();
-                        if ui.checkbox(&mut selected, name).changed() {
-                            match index {
-                                Some(index) => {
-                                    app.schedule_draft.recipients.remove(index);
-                                }
-                                None => app.schedule_draft.recipients.push(id),
+                            );
+                            theme::reveal_focus(&remove);
+                            if remove
+                                .on_hover_text(text(
+                                    locale,
+                                    "Remove recipient",
+                                    "Remover destinatário",
+                                ))
+                                .clicked()
+                            {
+                                remove_recipient = Some(id.clone());
                             }
-                        }
+                        });
                     }
                 });
+            }
+            let button = ui
+                .push_id("scheduled-recipients-trigger", |ui| {
+                    required_field(
+                        picker_button(
+                            ui,
+                            palette,
+                            Icon::ChevronRight,
+                            &text(locale, "Select recipients", "Selecionar destinatários"),
+                        ),
+                        heading,
+                    )
+                })
+                .inner;
+            if button.clicked() {
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(super::dialogs::schedule_recipient_trigger_key(), button.id);
+                });
+                let dialog = Dialog::ScheduleRecipients(chosen.clone());
+                app.actions.push(Action::ShowDialog(dialog));
+            }
         });
+    if let Some(id) = remove_recipient {
+        app.actions.push(Action::RemoveScheduleRecipient(id));
+    }
+}
+
+pub(super) fn recipient_dialog(app: &mut App, ui: &mut Ui, selected: &[ChatId]) {
+    let locale = app.locale;
+    let palette = app.palette;
+    let height = ui.ctx().content_rect().height();
+    ui.set_height(
+        (height * 0.8)
+            .clamp(300.0, 800.0)
+            .min((height - 48.0).max(1.0)),
+    );
+    ui.spacing_mut().item_spacing.y = 4.0;
+    super::dialogs::title(
+        ui,
+        app,
+        &text(locale, "Select recipients", "Selecionar destinatários"),
+    );
+    let search = widgets::search_field(
+        ui,
+        &palette,
+        super::dialogs::schedule_recipient_search_id(),
+        &mut app.schedule_draft.search,
+        &text(
+            locale,
+            "Search contacts and groups",
+            "Buscar contatos e grupos",
+        ),
+        ui.available_width(),
+    );
+    if ui.memory(|memory| memory.focused().is_none()) {
+        search.request_focus();
+    }
+
+    let mut footer = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt("schedule-recipients-footer")
+            .max_rect(ui.available_rect_before_wrap())
+            .layout(Layout::bottom_up(Align::Min)),
+    );
+    footer.horizontal_wrapped(|ui| {
+        if theme::pill_button(ui, &palette, &text(locale, "Cancel", "Cancelar"), false).clicked() {
+            app.actions.push(Action::CloseDialog);
+        }
+        if theme::pill_button(ui, &palette, &text(locale, "Confirm", "Confirmar"), true).clicked() {
+            app.actions.push(Action::ConfirmScheduleRecipients);
+        }
+    });
+
+    let needle = search_key(app.schedule_draft.search.trim());
+    let mut choices: Vec<_> = app
+        .chats
+        .iter()
+        .filter(|chat| matches!(chat.kind, ChatKind::Direct | ChatKind::Group))
+        .filter(|chat| super::dialogs::forwardable(chat) && !app.blocklist.contains(&chat.id))
+        .map(|chat| (chat.id.clone(), app.chat_title(chat)))
+        .collect();
+    choices.extend(
+        super::dialogs::contact_choices(app, &needle)
+            .into_iter()
+            .filter(|contact| {
+                app.chat(&contact.id).is_none() && !app.blocklist.contains(&contact.id)
+            })
+            .map(|contact| {
+                let name = app.display_name(&contact.id);
+                (contact.id, name)
+            }),
+    );
+    choices.retain(|(id, name)| {
+        needle.is_empty() || search_matches(&search_key(name), &needle) || id.contains(&needle)
+    });
+    choices.sort_by_cached_key(|(_, name)| search_key(name));
+
+    ui.add_space(4.0);
+    ui.spacing_mut().item_spacing.y = 0.0;
+    egui::ScrollArea::vertical()
+        .id_salt("schedule-recipient-list")
+        .max_height((footer.min_rect().top() - ui.cursor().top() - 8.0).max(1.0))
+        .min_scrolled_height(0.0)
+        .auto_shrink([false, false])
+        .show_rows(
+            ui,
+            super::dialogs::RECIPIENT_ROW_HEIGHT,
+            choices.len(),
+            |ui, range| {
+                for (id, name) in &choices[range] {
+                    if super::dialogs::recipient_row(app, ui, id, name, selected.contains(id), true)
+                        .1
+                    {
+                        app.actions
+                            .push(Action::ToggleScheduleRecipient(id.clone()));
+                    }
+                }
+                if choices.is_empty() {
+                    ui.label(text(locale, "No results", "Nenhum resultado"));
+                }
+            },
+        );
 }
 
 fn records(app: &mut App, ui: &mut Ui) {
     let locale = app.locale;
     let palette = app.palette;
-    ui.heading(text(locale, "Scheduled messages", "Mensagens agendadas"));
+    let heading = ui.heading(text(locale, "Scheduled messages", "Mensagens agendadas"));
+    ui.add_space(8.0);
+    let previous_filters = app.schedule_history_filters;
+    filters::show(ui, &palette, locale, &mut app.schedule_history_filters);
+    let mut pagination = app.schedule_history_pagination;
+    if app.schedule_history_filters != previous_filters {
+        pagination.page = 0;
+    }
     ui.add_space(8.0);
     let rows: Vec<_> = app
         .scheduled_texts
         .iter()
         .filter(|row| !app.chat(&row.chat).is_some_and(|chat| chat.locked))
+        .filter(|row| app.schedule_history_filters.matches(row))
         .collect();
+    let total = rows.len();
+    let range = pagination.rows(total);
     if rows.is_empty() {
-        theme::paragraph(
-            ui,
+        app.schedule_history_pagination = pagination;
+        let filters = &app.schedule_history_filters;
+        let message = if filters.period.is_some() || filters.status.is_some() {
+            text(
+                locale,
+                "No scheduled messages match these filters.",
+                "Nenhuma mensagem agendada corresponde aos filtros.",
+            )
+        } else {
             text(
                 locale,
                 "No scheduled messages.",
                 "Nenhuma mensagem agendada.",
-            ),
-            theme::regular(13.0),
-            palette.secondary,
-        );
+            )
+        };
+        theme::paragraph(ui, message, theme::regular(13.0), palette.secondary);
         return;
     }
+    let rows = &rows[range.clone()];
     let mut cancel = None;
     Frame::new()
         .fill(palette.panel)
@@ -783,6 +1070,15 @@ fn records(app: &mut App, ui: &mut Ui) {
                     });
             }
         });
+    ui.add_space(8.0);
+    if pagination::show(ui, &palette, locale, total, range, &mut pagination) {
+        ui.scroll_to_rect_animation(
+            heading.rect,
+            Some(Align::Min),
+            egui::style::ScrollAnimation::none(),
+        );
+    }
+    app.schedule_history_pagination = pagination;
     if let Some(id) = cancel {
         app.actions.push(Action::ConfirmCancelSchedule(id));
     }
@@ -888,17 +1184,25 @@ pub(super) fn confirm_cancel(app: &mut App, ui: &mut Ui, id: i64) {
     }
 }
 
+fn status_label(locale: Locale, status: ScheduleStatus) -> Cow<'static, str> {
+    match status {
+        ScheduleStatus::Pending => text(locale, "Pending", "Pendente"),
+        ScheduleStatus::Sending => text(locale, "Sending", "Enviando"),
+        ScheduleStatus::Sent => text(locale, "Sent", "Enviada"),
+        ScheduleStatus::Failed => text(locale, "Failed", "Falhou"),
+        ScheduleStatus::Cancelled => text(locale, "Cancelled", "Cancelada"),
+        ScheduleStatus::Unconfirmed => text(locale, "Unconfirmed", "Sem confirmação"),
+    }
+}
+
 fn status_badge(ui: &mut Ui, palette: &Palette, locale: Locale, status: ScheduleStatus) {
-    let (label, color) = match status {
-        ScheduleStatus::Pending => (text(locale, "Pending", "Pendente"), palette.text),
-        ScheduleStatus::Sending => (text(locale, "Sending", "Enviando"), palette.secondary),
-        ScheduleStatus::Sent => (text(locale, "Sent", "Enviada"), palette.accent),
-        ScheduleStatus::Failed => (text(locale, "Failed", "Falhou"), palette.danger),
-        ScheduleStatus::Cancelled => (text(locale, "Cancelled", "Cancelada"), palette.secondary),
-        ScheduleStatus::Unconfirmed => (
-            text(locale, "Unconfirmed", "Sem confirmação"),
-            palette.warning,
-        ),
+    let label = status_label(locale, status);
+    let color = match status {
+        ScheduleStatus::Pending => palette.text,
+        ScheduleStatus::Sending | ScheduleStatus::Cancelled => palette.secondary,
+        ScheduleStatus::Sent => palette.accent,
+        ScheduleStatus::Failed => palette.danger,
+        ScheduleStatus::Unconfirmed => palette.warning,
     };
     let fill = theme::blend(palette.panel, color, 0.12);
     let foreground = theme::readable_on(fill, color, palette.text, 4.5);
@@ -962,10 +1266,15 @@ mod tests {
     }
 
     fn click(ctx: &Context, pos: Pos2, draw: &mut impl FnMut(&mut Ui)) {
-        frame(ctx, vec![Event::PointerMoved(pos)], draw);
+        click_at(ctx, vec2(460.0, 450.0), pos, draw);
+    }
+
+    fn click_at(ctx: &Context, size: egui::Vec2, pos: Pos2, draw: &mut impl FnMut(&mut Ui)) {
+        frame_at(ctx, size, vec![Event::PointerMoved(pos)], draw);
         for pressed in [true, false] {
-            frame(
+            frame_at(
                 ctx,
+                size,
                 vec![Event::PointerButton {
                     pos,
                     button: PointerButton::Primary,
@@ -975,8 +1284,8 @@ mod tests {
                 draw,
             );
         }
-        frame(ctx, Vec::new(), draw);
-        frame(ctx, Vec::new(), draw);
+        frame_at(ctx, size, Vec::new(), draw);
+        frame_at(ctx, size, Vec::new(), draw);
     }
 
     fn labels(shapes: &[egui::epaint::ClippedShape], label: &str) -> Vec<Pos2> {
@@ -984,7 +1293,7 @@ mod tests {
             .iter()
             .filter_map(|shape| match &shape.shape {
                 Shape::Text(text) if text.galley.text() == label => {
-                    let center = text.pos + text.galley.size() / 2.0;
+                    let center = text.galley.rect.translate(text.pos.to_vec2()).center();
                     shape.clip_rect.contains(center).then_some(center)
                 }
                 _ => None,
@@ -1019,6 +1328,180 @@ mod tests {
         for (_, label) in statuses {
             assert_eq!(labels(&shapes, label).len(), 1);
         }
+    }
+
+    #[test]
+    fn the_history_pages_filtered_records_and_resets_when_the_page_size_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(
+            crate::paths::AppDirs::under(dir.path()),
+            crate::settings::Settings::default(),
+        );
+        app.locale = Locale::English;
+        let chat = "15550002222@s.whatsapp.net";
+        app.chats
+            .push(crate::model::Chat::new(chat.into(), "Ada".into()));
+        app.scheduled_texts = (1..=53)
+            .map(|id| ScheduledText {
+                id,
+                chat: chat.into(),
+                text: format!("Message {id:02}"),
+                at: 1_800_000_000 + id,
+                status: if id % 10 == 0 {
+                    ScheduleStatus::Sent
+                } else {
+                    ScheduleStatus::Pending
+                },
+                repeat: None,
+            })
+            .collect();
+        let app = std::cell::RefCell::new(app);
+        let ctx = Context::default();
+        let size = vec2(820.0, 2800.0);
+        let mut draw = |ui: &mut Ui| records(&mut app.borrow_mut(), ui);
+        let render = |draw: &mut _| frame_at(&ctx, size, Vec::new(), draw);
+        let choose = |text: &str, draw: &mut _| {
+            let shapes = render(draw);
+            click_at(&ctx, size, *labels(&shapes, text).last().unwrap(), draw);
+        };
+
+        let first_page = render(&mut draw);
+        assert_eq!(labels(&first_page, "Records 1–25 of 53").len(), 1);
+        assert_eq!(labels(&first_page, "Message 25").len(), 1);
+        assert!(labels(&first_page, "Message 26").is_empty());
+        choose("›", &mut draw);
+        let second_page = render(&mut draw);
+        assert_eq!(labels(&second_page, "Records 26–50 of 53").len(), 1);
+        assert_eq!(labels(&second_page, "Message 26").len(), 1);
+        assert!(labels(&second_page, "Message 25").is_empty());
+
+        choose("All statuses", &mut draw);
+        choose("Pending", &mut draw);
+        assert_eq!(app.borrow().schedule_history_pagination.page, 0);
+        assert_eq!(labels(&render(&mut draw), "Records 1–25 of 48").len(), 1);
+        let pending = labels(&render(&mut draw), "Pending")[0];
+        click_at(&ctx, size, pending, &mut draw);
+        choose("All statuses", &mut draw);
+        choose("»", &mut draw);
+        assert_eq!(labels(&render(&mut draw), "Records 51–53 of 53").len(), 1);
+
+        app.borrow_mut().scheduled_texts.truncate(48);
+        assert_eq!(labels(&render(&mut draw), "Records 26–48 of 48").len(), 1);
+        choose("25", &mut draw);
+        choose("50", &mut draw);
+        assert_eq!(app.borrow().schedule_history_pagination.page, 0);
+        assert_eq!(app.borrow().schedule_history_pagination.rows_per_page, 50);
+        assert_eq!(labels(&render(&mut draw), "Records 1–48 of 48").len(), 1);
+    }
+
+    #[test]
+    fn history_filters_combine_dates_times_and_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(
+            crate::paths::AppDirs::under(dir.path()),
+            crate::settings::Settings::default(),
+        );
+        app.locale = Locale::English;
+        let utc = |value: &str| value.parse::<jiff::Timestamp>().unwrap().as_second();
+        let _clock = util::fixed_clock::set(util::fixed_clock::Clock {
+            now: utc("2026-11-04T12:00:00Z"),
+            zone: jiff::tz::TimeZone::UTC,
+            twelve_hour: false,
+        });
+        let chat = "15550002222@s.whatsapp.net";
+        app.chats
+            .push(crate::model::Chat::new(chat.into(), "Ada".into()));
+        app.scheduled_texts = [
+            ("Too early", "2026-11-04T09:14:59Z", ScheduleStatus::Pending),
+            ("At start", "2026-11-04T09:15:00Z", ScheduleStatus::Pending),
+            (
+                "In final minute",
+                "2026-11-05T09:15:59Z",
+                ScheduleStatus::Sent,
+            ),
+            ("Too late", "2026-11-05T09:16:00Z", ScheduleStatus::Pending),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (text, at, status))| ScheduledText {
+            id: index as i64,
+            chat: chat.into(),
+            text: text.into(),
+            at: utc(at),
+            status,
+            repeat: None,
+        })
+        .collect();
+        let app = std::cell::RefCell::new(app);
+        let ctx = Context::default();
+        let mut draw = |ui: &mut Ui| records(&mut app.borrow_mut(), ui);
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        for message in ["Too early", "At start", "In final minute", "Too late"] {
+            assert!(!labels(&shapes, message).is_empty());
+        }
+
+        click(&ctx, labels(&shapes, "Select period")[0], &mut draw);
+        for day in [4_i8, 5] {
+            let day = egui::Id::unique(("schedule-history-day", 2026_i16, 11_i8, day));
+            click(
+                &ctx,
+                ctx.read_response(day).unwrap().rect.center(),
+                &mut draw,
+            );
+        }
+        for (shown, typed) in [("00", "09"), ("00", "15"), ("23", "09"), ("59", "15")] {
+            let shapes = frame(&ctx, Vec::new(), &mut draw);
+            let matches = labels(&shapes, shown);
+            let input = if shown == "23" {
+                matches.last().unwrap()
+            } else {
+                &matches[0]
+            };
+            click(&ctx, *input, &mut draw);
+            frame(&ctx, vec![Event::Text(typed.into())], &mut draw);
+            frame(
+                &ctx,
+                vec![Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }],
+                &mut draw,
+            );
+        }
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        click(&ctx, labels(&shapes, "Apply")[0], &mut draw);
+        assert_eq!(
+            app.borrow().schedule_history_filters.period,
+            Some((utc("2026-11-04T09:15:00Z"), utc("2026-11-05T09:15:00Z")))
+        );
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        assert!(labels(&shapes, "Too early").is_empty());
+        assert!(labels(&shapes, "Too late").is_empty());
+        assert!(!labels(&shapes, "At start").is_empty());
+        assert!(!labels(&shapes, "In final minute").is_empty());
+
+        click(&ctx, labels(&shapes, "All statuses")[0], &mut draw);
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        click(&ctx, *labels(&shapes, "Pending").last().unwrap(), &mut draw);
+        assert_eq!(
+            app.borrow().schedule_history_filters.status,
+            Some(ScheduleStatus::Pending)
+        );
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        assert!(!labels(&shapes, "At start").is_empty());
+        assert!(labels(&shapes, "In final minute").is_empty());
+
+        let period_label = "2026-11-04 09:15 – 2026-11-05 09:15";
+        click(&ctx, labels(&shapes, period_label)[0], &mut draw);
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        click(&ctx, labels(&shapes, "Clear")[0], &mut draw);
+        assert!(app.borrow().schedule_history_filters.period.is_none());
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        assert!(!labels(&shapes, "Too early").is_empty());
+        assert!(labels(&shapes, "In final minute").is_empty());
     }
 
     #[test]
@@ -1137,6 +1620,68 @@ mod tests {
     }
 
     #[test]
+    fn required_schedule_fields_have_visible_and_accessible_markers() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut app, _) = App::headless(
+            crate::paths::AppDirs::under(dir.path()),
+            crate::settings::Settings::default(),
+        );
+        app.locale = Locale::PortugueseBrazil;
+        for palette in [Palette::light(), Palette::dark()] {
+            let ctx = Context::default();
+            ctx.enable_accesskit();
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(820.0, 900.0))),
+                    ..Default::default()
+                },
+                |ui| form(&mut app, ui, &palette),
+            );
+            output.textures_delta.clear();
+            let required = [
+                "Destinatários\u{a0}*",
+                "Data\u{a0}*",
+                "Horário\u{a0}*",
+                "Mensagem\u{a0}*",
+            ];
+            let marked: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| {
+                    let Shape::Text(text) = &shape.shape else {
+                        return None;
+                    };
+                    text.galley
+                        .text()
+                        .ends_with('*')
+                        .then_some(&text.galley.job)
+                })
+                .collect();
+            assert_eq!(marked.len(), required.len());
+            for label in required {
+                let job = marked.iter().find(|job| job.text == label).unwrap();
+                let marker = job.sections.last().unwrap();
+                assert_eq!(
+                    &job.text[marker.byte_range.start.0..marker.byte_range.end.0],
+                    "\u{a0}*"
+                );
+                assert_eq!(
+                    marker.format.color,
+                    theme::readable_on(palette.surface, palette.danger, palette.text, 4.5)
+                );
+            }
+            let tree = output.platform_output.accesskit_update.unwrap();
+            assert_eq!(
+                tree.nodes
+                    .iter()
+                    .filter(|(_, node)| node.is_required())
+                    .count(),
+                required.len()
+            );
+        }
+    }
+
+    #[test]
     fn formatting_buttons_apply_whatsapp_markup_to_the_selection() {
         use egui::text::{CCursor, CCursorRange};
 
@@ -1153,76 +1698,181 @@ mod tests {
         ] {
             let ctx = Context::default();
             let draft = std::cell::RefCell::new("Olá\nCafé\nFim".to_owned());
-            let id = std::cell::Cell::new(egui::Id::NULL);
+            let id = egui::Id::unique("scheduled-message-test");
             let mut draw = |ui: &mut Ui| {
-                id.set(ui.make_persistent_id("scheduled-message"));
-                message_editor(
+                let editor = message_editor(
                     ui,
                     &Palette::dark(),
                     Locale::PortugueseBrazil,
+                    id,
                     &mut draft.borrow_mut(),
                 );
+                assert!(editor.rect.height() >= 6.0 * ui.text_style_height(&TextStyle::Body));
             };
             let shapes = frame(&ctx, Vec::new(), &mut draw);
-            let mut state = egui::TextEdit::load_state(&ctx, id.get()).unwrap();
+            let mut state = egui::TextEdit::load_state(&ctx, id).unwrap();
             state.cursor.set_char_range(Some(CCursorRange::two(
                 CCursor::new(selection.start),
                 CCursor::new(selection.end),
             )));
-            state.store(&ctx, id.get());
-            ctx.memory_mut(|memory| memory.request_focus(id.get()));
+            state.store(&ctx, id);
+            ctx.memory_mut(|memory| memory.request_focus(id));
             frame(&ctx, Vec::new(), &mut draw);
             let button_id = super::super::focus::named_button(&ctx, button).unwrap();
             let button_rect = ctx.read_response(button_id).unwrap().rect;
-            assert!(button_rect.bottom() <= ctx.read_response(id.get()).unwrap().rect.top());
+            assert!(button_rect.bottom() <= ctx.read_response(id).unwrap().rect.top());
             assert!(labels(&shapes, button).is_empty());
             click(&ctx, button_rect.center(), &mut draw);
             assert_eq!(*draft.borrow(), expected);
-            assert!(ctx.memory(|memory| memory.has_focus(id.get())));
+            assert!(ctx.memory(|memory| memory.has_focus(id)));
         }
     }
 
     #[test]
-    fn recipient_search_stays_open_and_selection_can_be_changed() {
-        let dir = tempfile::tempdir().unwrap();
-        let app = std::cell::RefCell::new(
-            App::headless(
-                crate::paths::AppDirs::under(dir.path()),
-                crate::settings::Settings::default(),
-            )
-            .0,
+    fn the_repeat_switch_shows_and_hides_the_interval() {
+        use egui::accesskit::{Role, Toggled};
+
+        let ctx = Context::default();
+        ctx.enable_accesskit();
+        let repeat = std::cell::RefCell::new(None);
+        let mut draw = |ui: &mut Ui| {
+            recurrence(
+                ui,
+                &Palette::light(),
+                Locale::PortugueseBrazil,
+                &mut repeat.borrow_mut(),
+            );
+        };
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(460.0, 450.0))),
+                ..Default::default()
+            },
+            &mut draw,
         );
+        output.textures_delta.clear();
+        let update = output.platform_output.accesskit_update.unwrap();
+        let (switch_id, switch) = update
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.role() == Role::Switch && node.label() == Some("Repetir mensagem")
+            })
+            .unwrap();
+        assert_eq!(switch.toggled(), Some(Toggled::False));
+        assert!(labels(&output.shapes, "A cada").is_empty());
+        let bounds = switch.bounds().unwrap();
+        let center = pos2(
+            ((bounds.x0 + bounds.x1) / 2.0) as f32,
+            ((bounds.y0 + bounds.y1) / 2.0) as f32,
+        );
+        let press = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        frame(&ctx, vec![press(egui::Key::Tab)], &mut draw);
+        assert_eq!(
+            ctx.memory(|memory| memory.focused().map(|id| id.accesskit_id())),
+            Some(*switch_id)
+        );
+        let shapes = frame(&ctx, vec![press(egui::Key::Space)], &mut draw);
+        assert_eq!(
+            *repeat.borrow(),
+            Some(ScheduleRepeat {
+                every: NonZeroU32::MIN,
+                unit: RepeatUnit::Days
+            })
+        );
+        assert_eq!(labels(&shapes, "A cada").len(), 1);
+
+        click(&ctx, center, &mut draw);
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        assert!(repeat.borrow().is_none());
+        assert!(labels(&shapes, "A cada").is_empty());
+    }
+
+    #[test]
+    fn the_recipient_modal_filters_and_confirms_selection() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = App::headless(
+            crate::paths::AppDirs::under(dir.path()),
+            crate::settings::Settings::default(),
+        )
+        .0;
         let first = "15550002222@s.whatsapp.net";
         let second = "120363000000001@g.us";
-        app.borrow_mut().locale = Locale::English;
-        app.borrow_mut().chats = vec![
+        app.locale = Locale::English;
+        app.link = crate::backend::LinkStatus::Connected;
+        app.page = Page::Scheduled;
+        app.chats = vec![
             crate::model::Chat::new(first.into(), "Ada Lovelace".into()),
             crate::model::Chat::new(second.into(), "Rust Berlin".into()),
         ];
         let ctx = Context::default();
-        let mut draw = |ui: &mut Ui| recipients(&mut app.borrow_mut(), ui, &Palette::dark());
+        app.attach(&ctx);
+        let app = std::cell::RefCell::new(app);
+        let mut draw = |ui: &mut Ui| app.borrow_mut().frame_ui(ui);
         let shapes = frame(&ctx, Vec::new(), &mut draw);
-        click(
-            &ctx,
-            labels(&shapes, "Add contacts or groups")[0],
-            &mut draw,
-        );
-        let shapes = frame(&ctx, Vec::new(), &mut draw);
-        click(
-            &ctx,
-            labels(&shapes, "Search contacts and groups")[0],
-            &mut draw,
-        );
-        assert!(egui::Popup::is_any_open(&ctx));
+        let trigger = labels(&shapes, "Select recipients")[0];
+        click(&ctx, trigger, &mut draw);
+        let search = super::super::dialogs::schedule_recipient_search_id();
+        assert!(ctx.memory(|memory| memory.has_focus(search)));
         let shapes = frame(&ctx, vec![Event::Text("Ada".into())], &mut draw);
         assert!(labels(&shapes, "Rust Berlin").is_empty());
         click(&ctx, labels(&shapes, "Ada Lovelace")[0], &mut draw);
-        assert!(egui::Popup::is_any_open(&ctx));
-        app.borrow_mut().schedule_draft.search.clear();
+        assert_eq!(
+            app.borrow().dialog,
+            Some(Dialog::ScheduleRecipients(vec![first.into()]))
+        );
+        assert!(app.borrow().schedule_draft.recipients.is_empty());
+
+        frame(
+            &ctx,
+            vec![Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }],
+            &mut draw,
+        );
+        assert!(app.borrow().dialog.is_none());
+        assert!(app.borrow().schedule_draft.recipients.is_empty());
+        let trigger_id = ctx
+            .data(|data| data.get_temp(super::super::dialogs::schedule_recipient_trigger_key()))
+            .unwrap();
+        assert!(ctx.memory(|memory| memory.has_focus(trigger_id)));
+
+        click(&ctx, trigger, &mut draw);
         let shapes = frame(&ctx, Vec::new(), &mut draw);
-        click(&ctx, labels(&shapes, "Rust Berlin")[0], &mut draw);
+        assert!(app.borrow().schedule_draft.search.is_empty());
+        click(&ctx, labels(&shapes, "Ada Lovelace")[0], &mut draw);
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        let row = labels(&shapes, "Rust Berlin")[0];
+        let circle = |radius: f32| {
+            shapes
+                .iter()
+                .find_map(|shape| {
+                    let Shape::Circle(circle) = &shape.shape else {
+                        return None;
+                    };
+                    ((circle.radius - radius).abs() < 0.1 && (circle.center.y - row.y).abs() < 2.0)
+                        .then_some(circle.center)
+                })
+                .unwrap()
+        };
+        assert!(circle(19.0).x < row.x, "avatar is to the left");
+        let checkbox = circle(8.25);
+        assert!(checkbox.x > row.x, "checkbox is to the right");
+        click(&ctx, checkbox, &mut draw);
+        let shapes = frame(&ctx, Vec::new(), &mut draw);
+        click(&ctx, labels(&shapes, "Confirm")[0], &mut draw);
+        assert!(app.borrow().dialog.is_none());
         assert_eq!(app.borrow().schedule_draft.recipients, [first, second]);
-        click(&ctx, pos2(10.0, 430.0), &mut draw);
         let shapes = frame(&ctx, Vec::new(), &mut draw);
         click(&ctx, labels(&shapes, "Ada Lovelace")[0], &mut draw);
         assert_eq!(app.borrow().schedule_draft.recipients, [second]);

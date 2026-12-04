@@ -44,12 +44,14 @@ impl ThemeChoice {
     /// its own colours elsewhere (see [`crate::backdrop`]).
     pub const ALL: &[ThemeChoice] = &[Self::System, Self::Light, Self::Dark, Self::Messages];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self, locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
+        use crate::i18n::gettext;
+
         match self {
-            Self::Dark => "Dark",
-            Self::Light => "Light",
-            Self::System => "Follow system",
-            Self::Messages => "Messages",
+            Self::Dark => gettext(locale, "Dark"),
+            Self::Light => gettext(locale, "Light"),
+            Self::System => gettext(locale, "Follow system"),
+            Self::Messages => gettext(locale, "Messages"),
         }
     }
 }
@@ -197,59 +199,61 @@ impl WallpaperColor {
         if dark { &Self::DARK } else { &Self::LIGHT }
     }
 
-    /// The colour's English name. The interface translates [`Self::Theme`]'s.
-    pub fn label(self) -> &'static str {
+    /// The default palette name in the interface language.
+    pub fn label(self, locale: crate::i18n::Locale) -> std::borrow::Cow<'static, str> {
+        use crate::i18n::{gettext, pgettext};
+
         match self {
-            Self::Theme => "Theme",
-            Self::Beige => "Beige",
-            Self::Cruise => "Cruise",
-            Self::Scandal => "Scandal",
-            Self::MonteCarlo => "Monte Carlo",
-            Self::HawkesBlue => "Hawkes Blue",
-            Self::Downy => "Downy",
-            Self::Seagull => "Seagull",
-            Self::Quartz => "Quartz",
-            Self::VeryLightGrey => "Very light grey",
-            Self::Orinoco => "Orinoco",
-            Self::Tusk => "Tusk",
-            Self::CapeHoney => "Cape honey",
-            Self::Caramel => "Caramel",
-            Self::RoseBud => "Rose bud",
-            Self::Bittersweet => "Bittersweet",
-            Self::RadicalRed => "Radical red",
-            Self::MandarinOrange => "Mandarin Orange",
-            Self::Flamingo => "Flamingo",
-            Self::Buccaneer => "Buccaneer",
-            Self::BreakerBay => "Breaker Bay",
-            Self::Pelorous => "Pelorous",
-            Self::ToryBlue => "Tory Blue",
-            Self::Fiord => "Fiord",
-            Self::Cinder => "Cinder",
-            Self::Tolopea => "Tolopea",
-            Self::Solitude => "Solitude",
-            Self::Canary => "Canary",
-            Self::WillowBrook => "Willow Brook",
-            Self::Black => "Black",
-            Self::Nordic => "Nordic",
-            Self::CardinGreen => "Cardin Green",
-            Self::Tangaroa => "Tangaroa",
-            Self::Tiber => "Tiber",
-            Self::BlackRussian => "Black Russian",
-            Self::Nero => "Nero",
-            Self::Marshland => "Marshland",
-            Self::Maire => "Maire",
-            Self::BlackMagic => "Black Magic",
-            Self::CocoaBrown => "Cocoa Brown",
-            Self::WoodBark => "Wood Bark",
-            Self::SealBrown => "Seal Brown",
-            Self::SealBrownDarker => "Seal Brown Darker",
-            Self::SealBrownLight => "Seal Brown Light",
-            Self::Cyprus => "Cyprus",
-            Self::BlueWhale => "Blue Whale",
-            Self::BlackPearl => "Black Pearl",
-            Self::DarkTolopea => "Tolopea",
-            Self::Woodsmoke => "Woodsmoke",
-            Self::MaireTwo => "Maire 2",
+            Self::Theme => pgettext(locale, "wallpaper colour", "Theme"),
+            Self::Beige => gettext(locale, "Beige"),
+            Self::Cruise => gettext(locale, "Cruise"),
+            Self::Scandal => gettext(locale, "Scandal"),
+            Self::MonteCarlo => gettext(locale, "Monte Carlo"),
+            Self::HawkesBlue => gettext(locale, "Hawkes Blue"),
+            Self::Downy => gettext(locale, "Downy"),
+            Self::Seagull => gettext(locale, "Seagull"),
+            Self::Quartz => gettext(locale, "Quartz"),
+            Self::VeryLightGrey => gettext(locale, "Very light grey"),
+            Self::Orinoco => gettext(locale, "Orinoco"),
+            Self::Tusk => gettext(locale, "Tusk"),
+            Self::CapeHoney => gettext(locale, "Cape honey"),
+            Self::Caramel => gettext(locale, "Caramel"),
+            Self::RoseBud => gettext(locale, "Rose bud"),
+            Self::Bittersweet => gettext(locale, "Bittersweet"),
+            Self::RadicalRed => gettext(locale, "Radical red"),
+            Self::MandarinOrange => gettext(locale, "Mandarin Orange"),
+            Self::Flamingo => gettext(locale, "Flamingo"),
+            Self::Buccaneer => gettext(locale, "Buccaneer"),
+            Self::BreakerBay => gettext(locale, "Breaker Bay"),
+            Self::Pelorous => gettext(locale, "Pelorous"),
+            Self::ToryBlue => gettext(locale, "Tory Blue"),
+            Self::Fiord => gettext(locale, "Fiord"),
+            Self::Cinder => gettext(locale, "Cinder"),
+            Self::Tolopea => gettext(locale, "Tolopea"),
+            Self::Solitude => gettext(locale, "Solitude"),
+            Self::Canary => gettext(locale, "Canary"),
+            Self::WillowBrook => gettext(locale, "Willow Brook"),
+            Self::Black => gettext(locale, "Black"),
+            Self::Nordic => gettext(locale, "Nordic"),
+            Self::CardinGreen => gettext(locale, "Cardin Green"),
+            Self::Tangaroa => gettext(locale, "Tangaroa"),
+            Self::Tiber => gettext(locale, "Tiber"),
+            Self::BlackRussian => gettext(locale, "Black Russian"),
+            Self::Nero => gettext(locale, "Nero"),
+            Self::Marshland => gettext(locale, "Marshland"),
+            Self::Maire => gettext(locale, "Maire"),
+            Self::BlackMagic => gettext(locale, "Black Magic"),
+            Self::CocoaBrown => gettext(locale, "Cocoa Brown"),
+            Self::WoodBark => gettext(locale, "Wood Bark"),
+            Self::SealBrown => gettext(locale, "Seal Brown"),
+            Self::SealBrownDarker => gettext(locale, "Seal Brown Darker"),
+            Self::SealBrownLight => gettext(locale, "Seal Brown Light"),
+            Self::Cyprus => gettext(locale, "Cyprus"),
+            Self::BlueWhale => gettext(locale, "Blue Whale"),
+            Self::BlackPearl => gettext(locale, "Black Pearl"),
+            Self::DarkTolopea => gettext(locale, "Tolopea"),
+            Self::Woodsmoke => gettext(locale, "Woodsmoke"),
+            Self::MaireTwo => gettext(locale, "Maire 2"),
         }
     }
 
@@ -825,6 +829,7 @@ impl Settings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AccountSettings {
+    pub prepend_profile_name: bool,
     pub send_read_receipts: bool,
     pub send_typing: bool,
     #[serde(alias = "auto_download_images")]
@@ -851,6 +856,7 @@ pub struct AccountSettings {
 impl Default for AccountSettings {
     fn default() -> Self {
         Self {
+            prepend_profile_name: false,
             send_read_receipts: true,
             send_typing: true,
             auto_download: true,
@@ -869,6 +875,7 @@ impl Default for AccountSettings {
 impl AccountSettings {
     pub fn from_legacy(settings: &Settings) -> Self {
         Self {
+            prepend_profile_name: false,
             send_read_receipts: settings.send_read_receipts,
             send_typing: settings.send_typing,
             auto_download: settings.auto_download,
@@ -1314,7 +1321,10 @@ mod tests {
         assert_eq!(WallpaperColor::DARK[0], WallpaperColor::Theme);
         assert_eq!(WallpaperColor::Beige.rgb(), Some([245, 241, 235]));
         assert_eq!(WallpaperColor::Black.rgb(), Some([22, 23, 23]));
-        assert_eq!(WallpaperColor::WillowBrook.label(), "Willow Brook");
+        assert_eq!(
+            WallpaperColor::WillowBrook.label(crate::i18n::Locale::English),
+            "Willow Brook"
+        );
     }
 
     #[test]
@@ -1357,6 +1367,7 @@ mod tests {
         settings.save_to(&files, &settings_path).unwrap();
         let account = AccountSettings {
             history_prefetch: true,
+            prepend_profile_name: true,
             ..AccountSettings::default()
         };
         let account_path = dir.path().join("accounts").join("2").join("settings.json");

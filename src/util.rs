@@ -1,6 +1,6 @@
 //! Small formatting helpers shared by the views.
 
-use jiff::civil::{Date, Time};
+use jiff::civil::{Date, DateTime, Time};
 use jiff::{Timestamp, ZonedDateTime};
 
 use crate::i18n::Locale;
@@ -145,6 +145,48 @@ pub(crate) fn schedule_time(date: Option<Date>, time: Option<Time>) -> Option<i6
     )
 }
 
+pub(crate) fn schedule_local_datetime(unix_seconds: i64) -> Option<DateTime> {
+    zoned(unix_seconds).map(|when| when.datetime())
+}
+
+pub(crate) fn schedule_filter_bounds(start: DateTime, end: DateTime) -> Option<(i64, i64)> {
+    use jiff::tz::AmbiguousOffset;
+
+    if start > end {
+        return None;
+    }
+    let zone = zone();
+    let start = zone.to_ambiguous_timestamp(start);
+    let end = zone.to_ambiguous_timestamp(end);
+    if matches!(start.offset(), AmbiguousOffset::Gap { .. })
+        || matches!(end.offset(), AmbiguousOffset::Gap { .. })
+    {
+        return None;
+    }
+    // Include both occurrences of a boundary minute when clocks go back.
+    Some((
+        start.earlier().ok()?.as_second(),
+        end.later().ok()?.as_second(),
+    ))
+}
+
+/// Suggests a local schedule five minutes ahead at the form's minute precision.
+pub(crate) fn suggested_schedule_time() -> Option<(Date, Time)> {
+    let first = now().div_euclid(60) * 60 + 5 * 60;
+    let zone = zone();
+    // A minute repeated when clocks go back cannot be entered unambiguously.
+    (first..)
+        .step_by(60)
+        .map_while(|second| Timestamp::from_second(second).ok())
+        .map(|timestamp| timestamp.to_zoned_datetime(zone.clone()))
+        .find_map(|local| {
+            zone.to_ambiguous_timestamp(local.datetime())
+                .unambiguous()
+                .ok()?;
+            Some((local.date(), local.time()))
+        })
+}
+
 /// Finds the next occurrence on the original cadence, skipping missed slots.
 pub(crate) fn next_schedule_repeat(
     repeat: crate::model::ScheduleRepeat,
@@ -240,6 +282,42 @@ fn scheduled_texts_use_local_time_and_refuse_ambiguous_dates() {
     assert!(schedule_time(Some(date(2026, 11, 1)), Some(time(1, 30))).is_none());
     assert!(schedule_time(Some(date(2026, 3, 8)), Some(time(2, 30))).is_none());
     assert!(schedule_time(None, Some(time(9, 30))).is_none());
+}
+
+#[cfg(test)]
+#[test]
+fn suggested_schedule_times_follow_the_local_clock() {
+    for (zone, instant, expected) in [
+        (
+            "America/Sao_Paulo",
+            "2026-12-04T16:18:29Z",
+            "2026-12-04T13:23:00",
+        ),
+        (
+            "America/Sao_Paulo",
+            "2026-12-05T02:58:00Z",
+            "2026-12-05T00:03:00",
+        ),
+        (
+            "America/New_York",
+            "2026-03-08T06:58:00Z",
+            "2026-03-08T03:03:00",
+        ),
+        (
+            "America/New_York",
+            "2026-11-01T05:50:00Z",
+            "2026-11-01T02:00:00",
+        ),
+    ] {
+        let _clock = fixed_clock::set(fixed_clock::Clock {
+            now: instant.parse::<Timestamp>().unwrap().as_second(),
+            zone: jiff::tz::TimeZone::get(zone).unwrap(),
+            twelve_hour: false,
+        });
+        let (date, time) = suggested_schedule_time().unwrap();
+        assert_eq!(date.to_datetime(time), expected.parse().unwrap());
+        assert!(schedule_time(Some(date), Some(time)).is_some_and(|at| at > now()));
+    }
 }
 
 #[cfg(test)]

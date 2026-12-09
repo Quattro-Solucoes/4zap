@@ -15,6 +15,7 @@ mod glass;
 pub mod image_editor;
 pub mod image_preview;
 pub mod info;
+mod kanban;
 pub mod keys;
 pub mod labels;
 pub mod list_nav;
@@ -141,7 +142,7 @@ fn list_pane_only(app: &App) -> bool {
     match app.page {
         Page::Chats => app.current_chat().is_none(),
         Page::Calls => app.current_chat().is_none() || !app.call_picked(),
-        Page::Scheduled | Page::Settings | Page::Wallpaper => false,
+        Page::Kanban | Page::Scheduled | Page::Settings | Page::Wallpaper => false,
     }
 }
 
@@ -194,6 +195,7 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
             );
             match app.page {
                 Page::Settings => settings::show(app, ui),
+                Page::Kanban => kanban::show(app, ui),
                 Page::Scheduled => schedule::show(app, ui),
                 Page::Chats => conversation::show(app, ui),
                 // The open chat stays beside the call history.

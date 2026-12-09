@@ -1,5 +1,5 @@
 //! The navigation rail on the left of the chat list, as WhatsApp's desktop
-//! clients have it: Chats and Calls at the top; Starred, Labels, Archived
+//! clients have it: Chats, Calls and Kanban at the top; Starred, Labels, Archived
 //! and Locked chats (while there are any), Settings and our own avatar (the
 //! account switcher) at the bottom. While the chat list is hidden, the chats'
 //! avatars fill the rail between the two, so every chat is still one click
@@ -20,6 +20,7 @@ pub const WIDTH: f32 = 52.0;
 /// Height of one destination at the top: the list header's title and
 /// search field sit level with Chats and Calls.
 const CELL: f32 = 48.0;
+const TOP: [Destination; 3] = [Destination::Chats, Destination::Calls, Destination::Kanban];
 /// The lit square behind a destination's icon.
 const PLATE: f32 = 36.0;
 /// A destination's icon.
@@ -70,6 +71,7 @@ pub enum Destination {
     Settings,
     Labels,
     Scheduled,
+    Kanban,
 }
 
 impl Destination {
@@ -79,6 +81,7 @@ impl Destination {
         match self {
             Self::Chats => chats && !app.show_archived && !app.locked_folder_open(),
             Self::Calls => app.page == Page::Calls,
+            Self::Kanban => app.page == Page::Kanban,
             Self::Starred => app.page == Page::Chats && app.show_starred,
             Self::Archived => chats && app.show_archived,
             Self::Locked => chats && app.locked_folder_open(),
@@ -122,6 +125,11 @@ impl Destination {
             Self::Calls => {
                 if app.page != Page::Calls {
                     actions.push(Action::Open(Page::Calls));
+                }
+            }
+            Self::Kanban => {
+                if app.page != Page::Kanban {
+                    actions.push(Action::Open(Page::Kanban));
                 }
             }
             Self::Starred => {
@@ -200,7 +208,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         .filter(|destination| destination.offered(app))
         .collect();
         let foot = bottom.len() as f32 * (PLATE + GAP) + GAP + AVATAR + GAP;
-        let minimum = 2.0 * CELL
+        let minimum = TOP.len() as f32 * CELL
             + foot
             + if hidden {
                 CELL + GAP + MIN_AVATARS
@@ -217,11 +225,11 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 // the content keeps its minimum height and scrolls instead
                 // of leaving the bottom buttons beyond the window.
                 ui.set_height(height);
-                for destination in [Destination::Chats, Destination::Calls] {
+                for destination in TOP {
                     destination_button(app, ui, &palette, destination, CELL);
                 }
                 if hidden {
-                    // A cell of its own under Calls: nothing above it moves
+                    // A cell of its own under Kanban: nothing above it moves
                     // when the list comes and goes.
                     show_list_button(app, ui, &palette);
                     ui.add_space(GAP / 2.0);
@@ -318,6 +326,11 @@ fn destination_button(
                 gettext(app.locale, "Calls"),
                 super::keys::label("Ctrl+Shift+2")
             ),
+        ),
+        Destination::Kanban => (
+            Icon::Kanban,
+            Stop::Kanban,
+            gettext(app.locale, "Kanban").into_owned(),
         ),
         Destination::Starred => (
             Icon::Star,
@@ -430,6 +443,7 @@ mod tests {
             [
                 Destination::Chats,
                 Destination::Calls,
+                Destination::Kanban,
                 Destination::Starred,
                 Destination::Archived,
                 Destination::Locked,
@@ -447,6 +461,8 @@ mod tests {
         assert_eq!(lit(&app), [Destination::Starred]);
         app.page = Page::Calls;
         assert_eq!(lit(&app), [Destination::Calls]);
+        app.page = Page::Kanban;
+        assert_eq!(lit(&app), [Destination::Kanban]);
         app.page = Page::Wallpaper;
         assert_eq!(lit(&app), [Destination::Settings]);
     }

@@ -7612,18 +7612,23 @@ impl App {
             }
             Action::Open(page) => {
                 let opens_chats = page == Page::Chats;
-                if page != self.page && (page == Page::Scheduled || self.page == Page::Scheduled) {
+                if page != self.page
+                    && (matches!(page, Page::Kanban | Page::Scheduled)
+                        || self.page == Page::Scheduled)
+                {
                     self.picker = None;
                     self.reaction_target = None;
                     self.picker_anchor = None;
+                }
+                if matches!(page, Page::Kanban | Page::Scheduled) {
+                    self.close_info();
+                    self.close_chat_search();
+                    self.show_starred = false;
                 }
                 if page == Page::Scheduled {
                     if self.page != Page::Scheduled {
                         self.schedule_draft.refresh_suggested_time();
                     }
-                    self.close_info();
-                    self.close_chat_search();
-                    self.show_starred = false;
                     self.backend.send(Command::LoadScheduledTexts);
                 }
                 // Privacy can change on the phone at any time, and nothing

@@ -913,6 +913,7 @@ fastframe_icons::icons! {
         BellOff => "bell-off",
         Bold => "bold",
         Calendar => "calendar",
+        Kanban => "kanban",
         Check => lucide "check",
         CheckCheck => "check-check",
         ChevronDown => lucide "chevron-down",

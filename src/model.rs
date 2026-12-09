@@ -2040,6 +2040,7 @@ pub enum Page {
     Chats,
     /// Every call of the account, newest first.
     Calls,
+    Kanban,
     Scheduled,
     Settings,
     Wallpaper,

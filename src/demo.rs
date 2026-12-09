@@ -3908,6 +3908,7 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 labels_sample(app);
                 app.dialog = Some(Dialog::Labels);
             }
+            "kanban" => app.page = Page::Kanban,
             "scheduled"
             | "scheduled-recipients"
             | "scheduled-history"
@@ -9759,6 +9760,8 @@ mod tests {
             render(&mut app, &ctx);
         }
         for page in [
+            "kanban",
+            "kanban,light",
             "scheduled",
             "scheduled-recipients",
             "scheduled-recipients,light",
@@ -24016,6 +24019,7 @@ mod tests {
                 Stop::Messages,
                 Stop::Chats,
                 Stop::Calls,
+                Stop::Kanban,
                 Stop::Starred,
                 Stop::Labels,
                 Stop::Scheduled,
@@ -24135,6 +24139,7 @@ mod tests {
                         Stop::Messages,
                         Stop::Chats,
                         Stop::Calls,
+                        Stop::Kanban,
                         Stop::Starred,
                         Stop::Labels,
                         Stop::Scheduled,
@@ -27026,7 +27031,7 @@ mod rail_tests {
     }
 
     /// The rail stands at the window's left edge beside the list, with Chats
-    /// and Calls at its top and Starred, Settings and our avatar at its foot;
+    /// Calls and Kanban at its top and Starred, Settings and our avatar at its foot;
     /// with the list hidden, the chats' avatars fill it between the two. On
     /// macOS it starts below the traffic lights.
     #[test]
@@ -27044,7 +27049,7 @@ mod rail_tests {
                 header.left() >= rail.right(),
                 "{macos}: the list is beside it"
             );
-            let top = [Destination::Chats, Destination::Calls]
+            let top = [Destination::Chats, Destination::Calls, Destination::Kanban]
                 .map(|destination| destination_rect(&ctx, destination));
             let starred = destination_rect(&ctx, Destination::Starred);
             let shown_starred = starred;
@@ -27056,6 +27061,7 @@ mod rail_tests {
                 assert!(rail.contains_rect(*rect), "{macos}: {rect:?} in {rail:?}");
             }
             assert!(top[0].bottom() <= top[1].top());
+            assert!(top[1].bottom() <= top[2].top());
             assert!(
                 (shown_labels.top() - starred.bottom() - 8.0).abs() < 0.5,
                 "{macos}: Starred directly above Labels: {starred:?} {shown_labels:?}"
@@ -27102,11 +27108,13 @@ mod rail_tests {
             let labels = destination_rect(&ctx, Destination::Labels);
             let settings = destination_rect(&ctx, Destination::Settings);
             let calls = destination_rect(&ctx, Destination::Calls);
+            let kanban = destination_rect(&ctx, Destination::Kanban);
             let show = stop_rect(&ctx, Stop::Sidebar).expect("Show the chat list");
-            assert!(rail.contains_rect(show) && show.top() >= calls.bottom());
+            assert!(rail.contains_rect(show) && show.top() >= kanban.bottom());
             // Nothing the list's toggle leaves in place moves.
             assert_eq!(chats, top[0], "{macos}: Chats stays put");
             assert_eq!(calls, top[1], "{macos}: Calls stays put");
+            assert_eq!(kanban, top[2], "{macos}: Kanban stays put");
             assert_eq!(starred, shown_starred, "{macos}: Starred stays put");
             assert_eq!(labels, shown_labels, "{macos}: Labels stays put");
             assert_eq!(settings, shown_settings, "{macos}: Settings stays put");
@@ -27196,6 +27204,7 @@ mod rail_tests {
                     let mut expected = vec![
                         Stop::Chats,
                         Stop::Calls,
+                        Stop::Kanban,
                         Stop::Starred,
                         Stop::Labels,
                         Stop::Scheduled,
@@ -27282,23 +27291,26 @@ mod rail_tests {
                 }
                 assert!(stop_rect(&ctx, Stop::Profile).unwrap().bottom() > size.y);
                 let pointer = destination_rect(&ctx, Destination::Calls).center();
-                frame_at(
-                    &mut app,
-                    &ctx,
-                    size,
-                    vec![
-                        egui::Event::PointerMoved(pointer),
-                        egui::Event::MouseWheel {
-                            unit: egui::MouseWheelUnit::Point,
-                            delta: egui::vec2(0.0, -600.0),
-                            modifiers: egui::Modifiers::NONE,
-                            phase: egui::TouchPhase::Move,
-                            source: egui::MouseWheelSource::Unknown,
-                        },
-                    ],
-                );
-                for _ in 0..30 {
-                    frame_at(&mut app, &ctx, size, Vec::new());
+                // The avatar list can scroll too as it passes under the pointer.
+                for _ in 0..2 {
+                    frame_at(
+                        &mut app,
+                        &ctx,
+                        size,
+                        vec![
+                            egui::Event::PointerMoved(pointer),
+                            egui::Event::MouseWheel {
+                                unit: egui::MouseWheelUnit::Point,
+                                delta: egui::vec2(0.0, -600.0),
+                                modifiers: egui::Modifiers::NONE,
+                                phase: egui::TouchPhase::Move,
+                                source: egui::MouseWheelSource::Unknown,
+                            },
+                        ],
+                    );
+                    for _ in 0..30 {
+                        frame_at(&mut app, &ctx, size, Vec::new());
+                    }
                 }
                 let id = focus::control(&ctx, Stop::Profile).unwrap();
                 let response = ctx.read_response(id).unwrap();
@@ -27633,6 +27645,25 @@ mod rail_tests {
         );
         for _ in 0..20 {
             frame(app, ctx, 1180.0, Vec::new());
+        }
+    }
+
+    #[test]
+    fn kanban_opens_from_the_rail_and_returns_to_chats() {
+        for page in ["chat", "rail"] {
+            let (mut app, ctx) = open(page, false);
+            let chat = app.open_chat.clone();
+            let button = destination_rect(&ctx, Destination::Kanban);
+            click(&mut app, &ctx, 1180.0, button.center());
+            assert_eq!(app.page, Page::Kanban);
+            assert!(Destination::Kanban.lit(&app));
+            assert!(!Destination::Chats.lit(&app));
+
+            let drawn = frame_at(&mut app, &ctx, egui::vec2(1180.0, 780.0), Vec::new());
+            assert!(drawn.iter().any(|text| text == "Kanban"));
+            frame(&mut app, &ctx, 1180.0, vec![escape()]);
+            assert_eq!(app.page, Page::Chats);
+            assert_eq!(app.open_chat, chat);
         }
     }
 

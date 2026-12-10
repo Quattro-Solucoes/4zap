@@ -24,6 +24,7 @@ mod favorites;
 pub use favorites::Favorite;
 mod labels;
 mod schedule;
+pub(crate) use labels::normalize_color;
 pub use labels::{DEFAULT_COLOR, LABEL_LIMIT, NAME_LIMIT};
 pub use schedule::SchedulePayload;
 mod pins;

@@ -168,6 +168,8 @@ pub struct SendTurn {
 pub enum Command {
     PrependProfileName(bool),
     LoadScheduledTexts,
+    LoadKanban,
+    ChangeKanban(crate::kanban::Change),
     LoadScheduleTemplate,
     PreviewScheduleTemplate {
         request: u64,
@@ -1386,6 +1388,7 @@ pub enum Event {
     ScheduleTemplateSaveFailed,
     ScheduledTexts(Vec<crate::model::ScheduledText>),
     ScheduleSaved(bool),
+    Kanban(Result<crate::kanban::Board, ()>),
     ScheduleFilesUnreadable,
     ScheduledFilesPicked(Vec<crate::model::ScheduledFile>),
     Blocklist {

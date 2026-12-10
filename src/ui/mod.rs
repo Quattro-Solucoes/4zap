@@ -16,7 +16,7 @@ mod glass;
 pub mod image_editor;
 pub mod image_preview;
 pub mod info;
-mod kanban;
+pub(crate) mod kanban;
 pub mod keys;
 pub mod labels;
 pub mod list_nav;

@@ -33,8 +33,8 @@ pub enum Stop {
     /// The open chat's message list: one stop, the arrows walk its messages.
     Messages,
     /// The rail on the left, top to bottom, then the list header's Back
-    /// and buttons. Show the chat list takes the rail's top while the
-    /// list is hidden, and keeps Hide the chat list's place in the order.
+    /// and buttons. Show the chat list sits above the avatars when the list
+    /// is hidden, and keeps Hide the chat list's place in the order.
     Chats,
     Calls,
     Kanban,

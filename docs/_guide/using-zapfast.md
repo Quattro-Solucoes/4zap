@@ -190,7 +190,8 @@ by sender, time, and a short summary.
 **Star**; once WhatsApp confirms it, a small star shows beside the message's
 time. Stars made on your phone or another linked device show up here too, and
 the other way round. Stars made before your copy of ZapFast followed them are
-read from the phone once, the next time it connects. The star near the foot of the rail on the left of the chat list, above
+read from the phone once, the next time it connects. The star in the rail
+on the left of the chat list, above
 **Archived** and **Settings**, opens
 **Starred**, which lists every starred message, newest star first, with its
 chat's name and when it was sent. Text shows as written; a photo, video,
@@ -1049,8 +1050,44 @@ Leaving the tab, changing the code, or closing the window hides them again.
 
 ## Kanban
 
-Choose **Kanban** below **Calls** in the left sidebar to open the board's
-initial screen. Select **Chats** or press Escape to return to your chats.
+Choose **Kanban** below **Calls** in the left sidebar. The board starts with
+**To do**, **In progress**, and **Done**. Select **Add column** to extend it,
+or select a column title to edit its name and colour. You can choose a
+colour when creating or editing a column. It appears along the top edge
+of the column. Select **No colour** to clear it. Use **Add card** inside a
+column to create a task.
+
+Drag a column by its title to move the whole column and its cards. Drop
+it on the left or right half of another column to insert it on that side.
+The vertical line shows where the column will land.
+
+To remove a column, open its title, select **Remove column**, and confirm.
+This permanently removes the column and all its cards.
+
+Drag a card over the top or bottom half of another card to place it before
+or after that card. The highlighted line marks where it will land. Drop it
+on a column's empty space to move it to the end. You can also open a card to
+change its title or choose a destination from the **Column** list.
+
+In the card editor, the **Description** field offers the same formatting
+toolbar as scheduled messages. Open **Preview** to see the formatted text.
+Give a card any number of named colour labels, an optional date and time, and a checklist
+whose items you can add, tick off, or remove. Completed items are crossed
+out. The board shows the label,
+date, and checklist progress on the card. **Add label** adds another label
+with its own name and colour. Choose a preset, open the colour picker next
+to **Hex**, or type a hexadecimal value such as `#3b82f6` in that field.
+Use **Search cards** to match the title,
+description, labels, or checklist. Choose a label in the filter beside
+search to show only cards with that label. Both filters work together.
+Each account stores its own board
+locally in its encrypted archive.
+
+Hover over a chat message and select **Create card** to open the Kanban
+editor with that message linked. You can also use the message's context
+menu. Choose a column and save the card. Click the conversation avatar
+on the card to jump to the original message, including older messages
+stored in the local archive.
 
 ## Scheduled messages
 
@@ -1135,17 +1172,19 @@ filters such as **Unread** or **Groups**. Picking one of those clears the label.
 Like the other chips, labels do not narrow search or the archive. Click the active
 label chip again, or **All**, to see every chat.
 
-A thin rail runs down the left of the chat list: **Chats**, **Calls**,
+A thin rail runs down the left of the chat list. Its shortcuts are grouped
+at the top, starting with **Chats**, **Calls**, **Kanban**,
 **Updates** and **Communities** (`Ctrl+Shift+1` to `Ctrl+Shift+4`, Command on
-macOS), and **Kanban** at the top; **Unread in every account** (while two or more
+macOS, for Chats, Calls, Updates and Communities). Below them are
+**Unread in every account** (while two or more
 numbers are linked), **Starred**, **Manage labels**, **Scheduled messages**,
-**Archived** and **Locked** (while you have archived or locked chats),
-**Settings**, and your own picture (the account switcher) at the
-bottom. The one on screen is lit. The chat list's header keeps its title, **New
-chat**, and the button beside it (`Ctrl+B`), which hides the list: the chats'
-avatars then fill the rail between its top and bottom buttons. Unread chats
-show their badge, hovering names a chat, clicking opens it, and `Ctrl+B` or
-the button under the top buttons brings the full list back.
+**Archived** and **Locked** (while you have archived or locked chats).
+**Settings** and your own picture (the account switcher) are at the bottom.
+The open destination is lit. Use `Ctrl+B` or the button beside **New chat**
+to hide the list. The rail then shows chat avatars between the upper
+shortcuts and Settings. The button above the avatars brings back the full
+list. Hover over an avatar to see
+the chat's name, or click it to open the chat. Unread chats show a badge.
 In a short window, scroll the rail to reach its lower buttons. Tab and
 Shift+Tab bring the focused button into view, too.
 

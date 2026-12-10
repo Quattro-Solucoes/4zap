@@ -665,11 +665,14 @@ fn next_color(hex: &str) -> String {
 }
 
 fn swatches(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
-    let locale = app.locale;
-    ui.horizontal(|ui| {
+    color_swatches(ui, palette, app.locale, &mut app.label_color);
+}
+
+pub(super) fn color_swatches(ui: &mut Ui, palette: &Palette, locale: Locale, color: &mut String) {
+    ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
         for hex in PRESET_COLORS {
-            let selected = app.label_color.eq_ignore_ascii_case(hex);
+            let selected = color.eq_ignore_ascii_case(hex);
             let (rect, response) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::click());
             response.widget_info(|| {
                 egui::WidgetInfo::selected(
@@ -693,7 +696,7 @@ fn swatches(app: &mut App, ui: &mut egui::Ui, palette: &Palette) {
                 );
             }
             if response.clicked() {
-                app.label_color = hex.to_owned();
+                *color = hex.to_owned();
             }
         }
     });

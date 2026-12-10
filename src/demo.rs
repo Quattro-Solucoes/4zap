@@ -4246,7 +4246,80 @@ pub fn apply_flags(app: &mut App, page: Option<&str>) {
                 labels_sample(app);
                 app.dialog = Some(Dialog::Labels);
             }
-            "kanban" => app.page = Page::Kanban,
+            "kanban" | "kanban-card" | "kanban-column" | "kanban-remove-column" => {
+                use crate::kanban::{Board, CardLabel, Change, ChecklistItem, Editor, Target};
+                app.page = Page::Kanban;
+                let mut board = Board::default();
+                for (column, title) in [
+                    (1, "Organizar materiais"),
+                    (1, "Revisar os próximos passos"),
+                    (2, "Preparar a pauta da reunião"),
+                    (3, "Montar a lista de tópicos"),
+                ] {
+                    let _ = board.apply(Change::Edit(Editor::new(
+                        Target::NewCard(Some(column)),
+                        title,
+                    )));
+                }
+                board.columns[0].color = Some("#3b82f6".into());
+                board.columns[1].color = Some("#eab308".into());
+                board.columns[2].color = Some("#22c55e".into());
+                let card = &mut board.columns[0].cards[0];
+                if let Some(chat) = app.open_chat.as_deref()
+                    && let Some(message) =
+                        app.conversations.get(chat).and_then(|c| c.messages.first())
+                {
+                    card.details.source = Some(crate::kanban::MessageLink {
+                        chat: chat.to_owned(),
+                        message: message.id.clone(),
+                    });
+                }
+                card.details.description =
+                    "*Materiais da reunião*\n- Separar os arquivos\n- Conferir a pauta".into();
+                card.details.labels = vec![
+                    CardLabel {
+                        name: "Reunião".into(),
+                        color: "#a855f7".into(),
+                    },
+                    CardLabel {
+                        name: "Prioridade".into(),
+                        color: "#dd583c".into(),
+                    },
+                ];
+                card.details.date = "2027-01-12".parse().ok();
+                card.details.time = "14:30".parse().ok();
+                card.details.checklist = vec![
+                    ChecklistItem {
+                        text: "Reunir os arquivos".into(),
+                        done: true,
+                    },
+                    ChecklistItem {
+                        text: "Conferir a pauta".into(),
+                        done: false,
+                    },
+                ];
+                if part == "kanban-card" {
+                    let mut editor = Editor::new(
+                        Target::Card {
+                            id: card.id,
+                            column: 1,
+                        },
+                        &card.title,
+                    );
+                    editor.details.as_mut().clone_from(&card.details);
+                    app.dialog = Some(Dialog::Kanban(editor));
+                }
+                if part == "kanban-column" {
+                    app.dialog = Some(Dialog::Kanban(Editor::for_column(
+                        &board.columns[0],
+                        "A fazer",
+                    )));
+                }
+                if part == "kanban-remove-column" {
+                    app.dialog = Some(Dialog::ConfirmRemoveKanbanColumn(1));
+                }
+                app.kanban = Some(Ok(board));
+            }
             "scheduled"
             | "scheduled-recipients"
             | "scheduled-history"
@@ -10383,6 +10456,9 @@ mod tests {
         for page in [
             "kanban",
             "kanban,light",
+            "kanban-card",
+            "kanban-column",
+            "kanban-remove-column",
             "scheduled",
             "scheduled-recipients",
             "scheduled-recipients,light",
@@ -22978,7 +23054,8 @@ mod tests {
     #[test]
     fn a_double_click_beside_the_bubble_replies() {
         let reply = reply_after_double_click("text", |rect, _| {
-            rect.right_center() + egui::vec2(120.0, 0.0)
+            // Click the empty strip past the four hover controls.
+            rect.right_center() + egui::vec2(146.0, 0.0)
         });
         assert_eq!(reply.as_deref(), Some("text"));
     }
@@ -24631,7 +24708,7 @@ mod tests {
         render(&mut app, &ctx);
         let locked = ctx
             .read_response(destination_id(Destination::Locked))
-            .expect("Locked joins the rail's bottom group")
+            .expect("Locked joins the navigation rail")
             .rect;
         let settings = ctx
             .read_response(destination_id(Destination::Settings))
@@ -28810,10 +28887,9 @@ mod rail_tests {
         }
     }
 
-    /// The rail stands at the window's left edge beside the list, with Chats
-    /// Calls and Kanban at its top and Starred, Settings and our avatar at its foot;
-    /// with the list hidden, the chats' avatars fill it between the two. On
-    /// macOS it starts below the traffic lights.
+    /// The rail groups navigation shortcuts at the top, with Settings and
+    /// the account switcher at the bottom. The collapsed chat list fills
+    /// the space between them. On macOS the rail clears the traffic lights.
     #[test]
     fn the_rail_carries_the_destinations_with_the_list_shown_or_hidden() {
         for macos in [false, true] {
@@ -28831,6 +28907,7 @@ mod rail_tests {
             );
             let top = [Destination::Chats, Destination::Calls, Destination::Kanban]
                 .map(|destination| destination_rect(&ctx, destination));
+            let communities = destination_rect(&ctx, Destination::Communities);
             let starred = destination_rect(&ctx, Destination::Starred);
             let shown_starred = starred;
             let shown_labels = destination_rect(&ctx, Destination::Labels);
@@ -28847,14 +28924,17 @@ mod rail_tests {
                 "{macos}: Starred directly above Labels: {starred:?} {shown_labels:?}"
             );
             assert!(
-                starred.top() > top[1].bottom() + 100.0,
-                "{macos}: at the foot"
+                (starred.top() - communities.bottom() - 8.0).abs() < 0.5,
+                "{macos}: Starred directly below Communities"
             );
             assert_eq!(starred.size(), egui::vec2(36.0, 36.0));
             assert!(
-                (me.top() - settings.bottom() - 8.0).abs() < 0.5
-                    && (rail.bottom() - me.bottom() - 8.0).abs() < 0.5,
-                "{macos}: Settings, our avatar and the edge 8 points apart: {settings:?} {me:?}"
+                (me.top() - settings.bottom() - 8.0).abs() < 0.5,
+                "{macos}: our avatar directly below Settings: {settings:?} {me:?}"
+            );
+            assert!(
+                (rail.bottom() - me.bottom() - 8.0).abs() < 0.5,
+                "{macos}: the account switcher stays at the bottom"
             );
             assert_eq!(settings.size(), egui::vec2(36.0, 36.0));
             assert_eq!(me.size(), egui::vec2(32.0, 32.0));
@@ -28896,7 +28976,8 @@ mod rail_tests {
             let calls = destination_rect(&ctx, Destination::Calls);
             let kanban = destination_rect(&ctx, Destination::Kanban);
             let show = stop_rect(&ctx, Stop::Sidebar).expect("Show the chat list");
-            assert!(rail.contains_rect(show) && show.top() >= kanban.bottom());
+            let locked = destination_rect(&ctx, Destination::Locked);
+            assert!(rail.contains_rect(show) && show.top() >= locked.bottom());
             // Nothing the list's toggle leaves in place moves.
             assert_eq!(chats, top[0], "{macos}: Chats stays put");
             assert_eq!(calls, top[1], "{macos}: Calls stays put");
@@ -28904,6 +28985,7 @@ mod rail_tests {
             assert_eq!(starred, shown_starred, "{macos}: Starred stays put");
             assert_eq!(labels, shown_labels, "{macos}: Labels stays put");
             assert_eq!(settings, shown_settings, "{macos}: Settings stays put");
+            assert_eq!(stop_rect(&ctx, Stop::Profile), Some(me));
             let first = app.visible_chats()[0].id.clone();
             let avatar = recorded(&ctx, crate::ui::chats::compact_chat_id(&first))
                 .expect("the chats' avatars fill the rail");
@@ -28911,12 +28993,8 @@ mod rail_tests {
                 rail.contains_rect(avatar),
                 "{macos}: {avatar:?} in {rail:?}"
             );
-            assert!(
-                avatar.top() >= calls.bottom() && avatar.bottom() <= starred.top(),
-                "{macos}: between the top group and Starred: {avatar:?}"
-            );
             // Under Show the chat list, which takes a cell of its own.
-            assert!(avatar.top() >= show.bottom());
+            assert!(avatar.top() >= show.bottom() && avatar.bottom() <= settings.top());
             if crate::theme::macos_chrome(&ctx) {
                 // Over the rail alone the lights get a strip of their own,
                 // and the rail and the open chat's header start under it.
@@ -28976,7 +29054,7 @@ mod rail_tests {
     }
 
     /// At the minimum window height, Tab and Shift+Tab reveal every rail
-    /// control, including the bottom group, without crossing the title bar.
+    /// control without crossing the title bar.
     #[test]
     fn tab_reveals_every_rail_control_in_a_short_window() {
         for macos in [false, true] {
@@ -29065,7 +29143,7 @@ mod rail_tests {
     }
 
     /// Wheel scrolling reaches the account button at the minimum height;
-    /// growing the window restores the usual top and bottom positions.
+    /// growing the window restores the controls to their usual positions.
     #[test]
     fn a_short_rail_scrolls_and_resets_when_the_window_grows() {
         for macos in [false, true] {
@@ -29230,7 +29308,7 @@ mod rail_tests {
         assert!(recorded(&ctx, calls::filter_chip_id(CallFilter::Missed)).is_some());
     }
 
-    /// Archived sits in the rail's bottom group, lit while the archive fills
+    /// Archived sits above Settings, lit while the archive fills
     /// the list column, and Chats leads back; the chip row has no Archived.
     #[test]
     fn the_archive_opens_from_the_rail_into_the_list() {
@@ -29453,6 +29531,749 @@ mod rail_tests {
             assert_eq!(app.page, Page::Chats);
             assert_eq!(app.open_chat, chat);
         }
+    }
+
+    #[test]
+    fn kanban_combines_text_and_label_filters() {
+        let (mut app, ctx) = open("kanban", false);
+        let id = egui::Id::unique(("kanban-filters", &app.account().id));
+        let search = ctx.read_response(id.with("search")).unwrap();
+        click(&mut app, &ctx, 1180.0, search.rect.center());
+        let size = egui::vec2(1180.0, 780.0);
+        let drawn = frame_at(
+            &mut app,
+            &ctx,
+            size,
+            vec![egui::Event::Text("PAUTA".into())],
+        );
+        assert!(drawn.iter().any(|text| text == "Organizar materiais"));
+        assert!(
+            drawn
+                .iter()
+                .any(|text| text == "Preparar a pauta da reunião")
+        );
+        assert!(
+            !drawn
+                .iter()
+                .any(|text| text == "Revisar os próximos passos")
+        );
+        let combo = recorded(&ctx, crate::ui::kanban::geometry_id("filter-label", 0)).unwrap();
+        click(&mut app, &ctx, 1180.0, combo.center());
+        let label = recorded(&ctx, id.with(("label-option", "prioridade"))).unwrap();
+        click(&mut app, &ctx, 1180.0, label.center());
+        let drawn = frame_at(&mut app, &ctx, size, Vec::new());
+        assert!(drawn.iter().any(|text| text == "Organizar materiais"));
+        assert!(
+            !drawn
+                .iter()
+                .any(|text| text == "Preparar a pauta da reunião")
+        );
+        assert_eq!(
+            app.kanban.as_ref().unwrap().as_ref().unwrap().columns[1]
+                .cards
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn kanban_label_opens_a_colour_picker_and_accepts_custom_hex() {
+        let (mut app, ctx) = open("kanban-card", false);
+        let size = egui::vec2(1180.0, 1050.0);
+        for _ in 0..4 {
+            frame_at(&mut app, &ctx, size, Vec::new());
+        }
+        let (picker, popup) = ctx.data(|data| {
+            data.get_temp::<(egui::Id, egui::Id)>(crate::ui::kanban::geometry_id(
+                "label-color-picker",
+                1,
+            ))
+            .unwrap()
+        });
+        let key = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        ctx.memory_mut(|memory| memory.request_focus(picker));
+        frame_at(
+            &mut app,
+            &ctx,
+            size,
+            vec![key(egui::Key::Space, egui::Modifiers::NONE)],
+        );
+        assert!(egui::Popup::is_id_open(&ctx, popup));
+        assert!(matches!(app.dialog, Some(Dialog::Kanban(_))));
+        egui::Popup::close_id(&ctx, popup);
+
+        let title = egui::Id::unique("kanban-title");
+        let hex = title.with(("label-hex", 1_usize));
+        for (color, valid) in [("xyz", false), ("3A78B0", true)] {
+            ctx.memory_mut(|memory| memory.request_focus(hex));
+            frame_at(
+                &mut app,
+                &ctx,
+                size,
+                vec![
+                    key(egui::Key::A, egui::Modifiers::COMMAND),
+                    egui::Event::Text(color.into()),
+                ],
+            );
+            assert!(matches!(&app.dialog, Some(Dialog::Kanban(editor))
+                if editor.details.labels[1].color == color));
+            ctx.memory_mut(|memory| memory.request_focus(title));
+            frame_at(
+                &mut app,
+                &ctx,
+                size,
+                vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+            );
+            assert_eq!(app.dialog.is_none(), valid);
+        }
+        let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(board.columns[0].cards[0].details.labels[1].color, "#3a78b0");
+    }
+
+    #[test]
+    fn kanban_editor_can_add_and_remove_labels() {
+        let (mut app, ctx) = open("kanban-card", false);
+        let size = egui::vec2(1180.0, 1050.0);
+        for _ in 0..4 {
+            frame_at(&mut app, &ctx, size, Vec::new());
+        }
+        let click_control = |app: &mut App, kind, index| {
+            let id = ctx.data(|data| {
+                data.get_temp::<egui::Id>(crate::ui::kanban::geometry_id(kind, index))
+                    .unwrap()
+            });
+            // Follow the control while the modal adjusts to its new height.
+            for _ in 0..8 {
+                let control = ctx.read_response(id).unwrap();
+                frame_at(
+                    app,
+                    &ctx,
+                    size,
+                    vec![egui::Event::PointerMoved(control.rect.center())],
+                );
+            }
+            let control = ctx.read_response(id).unwrap();
+            assert!(control.hovered(), "{kind}: {control:?}");
+            let pos = control.rect.center();
+            for pressed in [true, false] {
+                frame_at(
+                    app,
+                    &ctx,
+                    size,
+                    vec![egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    }],
+                );
+            }
+            frame_at(app, &ctx, size, Vec::new());
+        };
+        click_control(&mut app, "add-label", 0);
+        assert!(
+            matches!(&app.dialog, Some(Dialog::Kanban(editor))
+            if editor.details.labels.len() == 3),
+            "{:?}",
+            app.dialog
+        );
+        frame_at(
+            &mut app,
+            &ctx,
+            size,
+            vec![egui::Event::Text("Cliente".into())],
+        );
+        assert!(
+            matches!(&app.dialog, Some(Dialog::Kanban(editor))
+            if editor.details.labels.len() == 3 && editor.details.labels[2].name == "Cliente"),
+            "{:?}",
+            app.dialog
+        );
+        click_control(&mut app, "remove-label", 1);
+        assert!(matches!(&app.dialog, Some(Dialog::Kanban(editor))
+            if editor.details.labels.iter().map(|label| label.name.as_str()).eq(["Reunião", "Cliente"])));
+    }
+
+    #[test]
+    fn kanban_card_created_from_hover_opens_the_linked_old_message() {
+        use crate::backend::{Command, Event};
+        let (mut app, ctx) = open("chat", false);
+        let chat = app.open_chat.clone().unwrap();
+        let old = message(
+            &chat,
+            "linked-message",
+            false,
+            100,
+            Content::text("Follow up"),
+        );
+        app.conversations.get_mut(&chat).unwrap().messages = vec![old.clone()];
+        for _ in 0..3 {
+            frame(&mut app, &ctx, 1180.0, Vec::new());
+        }
+        let bubble = crate::ui::conversation::bubble_id(&chat, &old.id);
+        let center = recorded(&ctx, bubble.with("rect")).unwrap().center();
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::PointerMoved(center)],
+        );
+        let create = recorded(&ctx, bubble.with("create-card-rect"))
+            .unwrap()
+            .center();
+        click(&mut app, &ctx, 1180.0, create);
+        assert!(matches!(&app.dialog, Some(Dialog::Kanban(editor))
+            if editor.details.source.as_ref().is_some_and(|source|
+                source.chat == chat && source.message == old.id)));
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::Text("Follow up".into())],
+        );
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(app.dialog.is_none());
+        assert_eq!(app.page, Page::Chats);
+        let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+        let card = &board.columns[0].cards[0];
+        assert_eq!(card.title, "Follow up");
+        assert_eq!(card.details.source.as_ref().unwrap().message, old.id);
+        let card = card.id;
+        // The source is outside the page currently loaded in the conversation.
+        app.conversations.get_mut(&chat).unwrap().messages = vec![message(
+            &chat,
+            "newer",
+            false,
+            100_000,
+            Content::text("Newer message"),
+        )];
+        app.backend.record_demo_commands();
+        app.actions.push(Action::Open(Page::Kanban));
+        for _ in 0..3 {
+            frame(&mut app, &ctx, 1180.0, Vec::new());
+        }
+        let avatar = recorded(&ctx, crate::ui::kanban::geometry_id("source-avatar", card))
+            .unwrap()
+            .center();
+        click(&mut app, &ctx, 1180.0, avatar);
+        assert_eq!(app.page, Page::Chats);
+        assert!(
+            app.dialog.is_none(),
+            "the avatar opens the message, not the card editor"
+        );
+        assert!(
+            app.backend
+                .take_demo_commands()
+                .iter()
+                .any(|command| matches!(command,
+            Command::LoadUntil { chat: source, id, .. } if source == &chat && id == &old.id))
+        );
+        app.backend.deliver_demo_event(Event::Messages {
+            chat: chat.clone(),
+            messages: vec![old.clone()],
+            older: true,
+            complete: false,
+        });
+        for _ in 0..4 {
+            frame(&mut app, &ctx, 1180.0, Vec::new());
+        }
+        assert_eq!(app.open_chat.as_deref(), Some(chat.as_str()));
+        assert_eq!(
+            app.jump_highlight
+                .as_ref()
+                .map(|jump| jump.message.as_str()),
+            Some(old.id.as_str())
+        );
+        let rect = recorded(&ctx, bubble.with("rect")).unwrap();
+        assert!(ctx.content_rect().contains(rect.center()));
+    }
+
+    #[test]
+    fn kanban_drag_moves_a_card_into_an_empty_column() {
+        use crate::kanban::{Board, Change, Editor, Target};
+        let (mut app, ctx) = open("kanban", false);
+        let mut board = Board::default();
+        board
+            .apply(Change::Edit(Editor::new(
+                Target::NewCard(Some(1)),
+                "Fixture",
+            )))
+            .unwrap();
+        let card = board.columns[0].cards[0].id;
+        app.kanban = Some(Ok(board));
+        frame(&mut app, &ctx, 1180.0, Vec::new());
+        let rect = |kind, id| {
+            ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::kanban::geometry_id(kind, id)))
+                .unwrap()
+        };
+        let start = rect("card", card).center();
+        let column = rect("column", 2);
+        let end = egui::pos2(column.center().x, column.bottom() - 8.0);
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for event in [
+            egui::Event::PointerMoved(start),
+            button(start, true),
+            egui::Event::PointerMoved(start + egui::vec2(22.0, 0.0)),
+            egui::Event::PointerMoved(end),
+            button(end, false),
+        ] {
+            frame(&mut app, &ctx, 1180.0, vec![event]);
+        }
+        let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+        assert!(board.columns[0].cards.is_empty());
+        assert_eq!(board.columns[1].cards[0].id, card);
+    }
+
+    #[test]
+    fn kanban_drags_a_detailed_card_before_or_after_cards_in_other_columns() {
+        for below in [false, true] {
+            let (mut app, ctx) = open("kanban", false);
+            let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+            let card = board.columns[0].cards[0].clone();
+            let target = board.columns[1].cards[0].id;
+            let rect = |id| {
+                ctx.data(|data| {
+                    data.get_temp::<egui::Rect>(crate::ui::kanban::geometry_id("card", id))
+                })
+                .unwrap()
+            };
+            let source = rect(card.id);
+            // Start from the metadata near the bottom of the card.
+            let start = egui::pos2(source.center().x, source.bottom() - 18.0);
+            let destination = rect(target);
+            let end = egui::pos2(
+                destination.center().x,
+                if below {
+                    destination.bottom() - 8.0
+                } else {
+                    destination.top() + 8.0
+                },
+            );
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            for event in [
+                egui::Event::PointerMoved(start),
+                button(start, true),
+                egui::Event::PointerMoved(start + egui::vec2(22.0, 0.0)),
+                egui::Event::PointerMoved(end),
+            ] {
+                frame(&mut app, &ctx, 1180.0, vec![event]);
+            }
+            let drawn = frame_at(&mut app, &ctx, egui::vec2(1180.0, 780.0), Vec::new());
+            assert_eq!(drawn.iter().filter(|text| **text == card.title).count(), 2);
+            frame(&mut app, &ctx, 1180.0, vec![button(end, false)]);
+            assert!(app.dialog.is_none());
+            let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+            assert_eq!(board.columns[0].cards.len(), 1);
+            assert_eq!(board.columns[1].cards[usize::from(below)], card);
+        }
+    }
+
+    #[test]
+    fn kanban_drags_a_column_by_its_title_and_keeps_its_cards() {
+        use crate::kanban::{Editor, Target};
+        for after in [false, true] {
+            let (mut app, ctx) = open("kanban", false);
+            let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+            let original = board.columns.clone();
+            let rect = |kind, id| {
+                ctx.data(|data| {
+                    data.get_temp::<egui::Rect>(crate::ui::kanban::geometry_id(kind, id))
+                })
+                .unwrap()
+            };
+            let source = &original[usize::from(!after)];
+            let destination = &original[usize::from(after)];
+            let start = rect("column-header", source.id).center();
+            let target = rect("card", destination.cards[0].id);
+            let side = if after { 1.0 } else { -1.0 };
+            let end = target.center() + egui::vec2(side * target.width() / 4.0, 0.0);
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            for event in [
+                egui::Event::PointerMoved(start),
+                button(start, true),
+                egui::Event::PointerMoved(start + egui::vec2(22.0, 0.0)),
+                egui::Event::PointerMoved(end),
+                button(end, false),
+            ] {
+                frame(&mut app, &ctx, 1180.0, vec![event]);
+            }
+            assert!(app.dialog.is_none());
+            let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+            assert_eq!(
+                board.columns,
+                [
+                    original[1].clone(),
+                    original[0].clone(),
+                    original[2].clone()
+                ]
+            );
+            frame(&mut app, &ctx, 1180.0, Vec::new());
+            let title = rect("column-header", source.id).center();
+            click(&mut app, &ctx, 1180.0, title);
+            assert!(matches!(
+                app.dialog,
+                Some(crate::model::Dialog::Kanban(Editor { target: Target::Column(id), .. }))
+                    if id == source.id
+            ));
+        }
+    }
+
+    #[test]
+    fn kanban_drag_scrolls_toward_columns_outside_a_narrow_window() {
+        use crate::kanban::{Change, Editor, Target};
+        let (mut app, ctx) = open("kanban", false);
+        let Some(Ok(board)) = &mut app.kanban else {
+            panic!("demo board")
+        };
+        board
+            .apply(Change::Edit(Editor::new(Target::NewColumn, "Review")))
+            .unwrap();
+        let extra = board.columns.last().unwrap().id;
+        let card = board.columns[0].cards[0].id;
+        let width = 560.0;
+        for _ in 0..3 {
+            frame(&mut app, &ctx, width, Vec::new());
+        }
+        let rect = |kind, id| {
+            ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::kanban::geometry_id(kind, id)))
+                .unwrap()
+        };
+        let initial = rect("column", extra).left();
+        assert!(initial > width);
+        let start = rect("card", card).center();
+        for event in [
+            egui::Event::PointerMoved(start),
+            egui::Event::PointerButton {
+                pos: start,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+            egui::Event::PointerMoved(start + egui::vec2(22.0, 0.0)),
+            egui::Event::PointerMoved(egui::pos2(width - 22.0, start.y)),
+        ] {
+            frame(&mut app, &ctx, width, vec![event]);
+        }
+        for _ in 0..36 {
+            frame(&mut app, &ctx, width, Vec::new());
+        }
+        assert!(
+            rect("column", extra).left() < initial - 20.0,
+            "dragging at the edge scrolls the board"
+        );
+    }
+
+    #[test]
+    fn kanban_column_title_uses_the_bold_font() {
+        let (mut app, ctx) = open("kanban", false);
+        let title = "Planning";
+        app.kanban.as_mut().unwrap().as_mut().unwrap().columns[0].title = Some(title.into());
+        let mut output = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1180.0, 780.0),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                app.background_frame(ui.ctx());
+                app.frame_ui(ui);
+            },
+        );
+        output.textures_delta.clear();
+        let job = output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(shape) if shape.galley.text() == title => Some(&shape.galley.job),
+                _ => None,
+            })
+            .expect("the column title is drawn");
+        assert_eq!(job.sections[0].format.font_id, crate::theme::bold(14.0));
+    }
+
+    #[test]
+    fn kanban_column_removal_requires_confirmation() {
+        let (mut app, ctx) = open("kanban", false);
+        app.locale = crate::i18n::Locale::English;
+        ctx.enable_accesskit();
+        let columns = |app: &App| {
+            app.kanban
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .unwrap()
+                .columns
+                .clone()
+        };
+        let original = columns(&app);
+        let press = |app: &mut App, label| {
+            for _ in 0..4 {
+                frame(app, &ctx, 1180.0, Vec::new());
+            }
+            let mut output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(1180.0, 780.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| app.frame_ui(ui),
+            );
+            output.textures_delta.clear();
+            let bounds = output
+                .platform_output
+                .accesskit_update
+                .unwrap()
+                .nodes
+                .into_iter()
+                .find(|(_, node)| {
+                    node.role() == egui::accesskit::Role::Button && node.label() == Some(label)
+                })
+                .and_then(|(_, node)| node.bounds())
+                .unwrap_or_else(|| panic!("missing button {label}"));
+            let pos = egui::pos2(
+                ((bounds.x0 + bounds.x1) / 2.0) as f32,
+                ((bounds.y0 + bounds.y1) / 2.0) as f32,
+            );
+            click(app, &ctx, 1180.0, pos);
+        };
+        for (button, expected) in [("Cancel", original.as_slice()), ("Remove", &original[1..])] {
+            let header =
+                recorded(&ctx, crate::ui::kanban::geometry_id("column-header", 1)).unwrap();
+            click(&mut app, &ctx, 1180.0, header.center());
+            press(&mut app, "Remove column");
+            assert_eq!(app.dialog, Some(Dialog::ConfirmRemoveKanbanColumn(1)));
+            assert_eq!(columns(&app), original);
+            press(&mut app, button);
+            assert!(app.dialog.is_none());
+            assert_eq!(columns(&app), expected);
+        }
+    }
+
+    #[test]
+    fn kanban_column_editor_chooses_and_removes_the_color() {
+        use crate::ui::{kanban::geometry_id, labels::swatch_id};
+
+        let (mut app, ctx) = open("kanban", false);
+        let center = |id| ctx.data(|d| d.get_temp::<egui::Rect>(id).unwrap().center());
+        for (control, expected) in [
+            (swatch_id("#ef4444"), Some("#ef4444")),
+            (geometry_id("column-no-color", 0), None),
+        ] {
+            click(
+                &mut app,
+                &ctx,
+                1180.0,
+                center(geometry_id("column-header", 1)),
+            );
+            // Let the modal settle into its measured size before reading the swatch rect.
+            for _ in 0..4 {
+                frame(&mut app, &ctx, 1180.0, Vec::new());
+            }
+            click(&mut app, &ctx, 1180.0, center(control));
+            assert!(
+                matches!(&app.dialog, Some(Dialog::Kanban(editor))
+                    if editor.column_color == expected.unwrap_or_default()),
+                "{:?}",
+                app.dialog
+            );
+            let field = ctx.read_response(egui::Id::unique("kanban-title")).unwrap();
+            click(&mut app, &ctx, 1180.0, field.rect.center());
+            frame(
+                &mut app,
+                &ctx,
+                1180.0,
+                vec![egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: Some(egui::Key::Enter),
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+            assert!(app.dialog.is_none());
+            let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+            assert_eq!(board.columns[0].color.as_deref(), expected);
+            assert_eq!(board.columns[0].title, None);
+        }
+    }
+
+    #[test]
+    fn kanban_card_editor_renames_from_the_keyboard() {
+        let (mut app, ctx) = open("kanban", false);
+        let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+        let card = board.columns[0].cards[0].id;
+        let details = board.columns[0].cards[0].details.clone();
+        let card_rect = |id| {
+            ctx.data(|data| data.get_temp::<egui::Rect>(crate::ui::kanban::geometry_id("card", id)))
+                .unwrap()
+        };
+        let rect = card_rect(card);
+        assert!(rect.bottom() <= card_rect(board.columns[0].cards[1].id).top());
+        click(&mut app, &ctx, 1180.0, rect.center());
+        assert!(matches!(app.dialog, Some(Dialog::Kanban(_))));
+        let key = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![
+                key(egui::Key::A, egui::Modifiers::COMMAND),
+                egui::Event::Text("Revised".into()),
+            ],
+        );
+        assert!(
+            matches!(&app.dialog, Some(Dialog::Kanban(draft)) if draft.title == "Revised"),
+            "{:?}",
+            app.dialog
+        );
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        );
+        assert!(app.dialog.is_none());
+        let board = app.kanban.as_ref().unwrap().as_ref().unwrap();
+        assert_eq!(board.columns[0].cards[0].title, "Revised");
+        assert_eq!(board.columns[0].cards[0].details, details);
+    }
+
+    #[test]
+    fn kanban_checklist_checkbox_toggles_from_its_label_and_keyboard() {
+        let (mut app, ctx) = open("kanban-card", false);
+        scroll_kanban_checklist(&mut app, &ctx);
+        let geometry = crate::ui::kanban::geometry_id("checklist-item", 1);
+        let checked = |app: &App| {
+            let Some(Dialog::Kanban(editor)) = &app.dialog else {
+                panic!("the checklist editor remains open");
+            };
+            assert_eq!(editor.details.checklist.len(), 2);
+            editor.details.checklist[1].done
+        };
+        let id = ctx.data(|data| data.get_temp::<egui::Id>(geometry).unwrap());
+        let checkbox = ctx.read_response(id).unwrap();
+        assert!(checkbox.rect.height() >= 32.0);
+        assert!(!checked(&app));
+        let label = egui::pos2(checkbox.rect.right() - 4.0, checkbox.rect.center().y);
+        assert!(checkbox.interact_rect.contains(label));
+        click(&mut app, &ctx, 1180.0, label);
+        assert!(checked(&app));
+
+        checkbox.request_focus();
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::Key {
+                key: egui::Key::Space,
+                physical_key: Some(egui::Key::Space),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert!(!checked(&app));
+    }
+
+    fn scroll_kanban_checklist(app: &mut App, ctx: &egui::Context) {
+        frame(
+            app,
+            ctx,
+            1180.0,
+            vec![
+                egui::Event::PointerMoved(egui::pos2(590.0, 500.0)),
+                egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -420.0),
+                    modifiers: egui::Modifiers::NONE,
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Unknown,
+                },
+            ],
+        );
+        for _ in 0..16 {
+            frame(app, ctx, 1180.0, Vec::new());
+        }
+    }
+
+    #[test]
+    fn kanban_checklist_accepts_enter_without_closing_the_card() {
+        let (mut app, ctx) = open("kanban-card", false);
+        let id = egui::Id::unique("kanban-title").with("checklist-input");
+        scroll_kanban_checklist(&mut app, &ctx);
+        let field = ctx.read_response(id).expect("checklist input");
+        assert!(
+            field.interact_rect.contains(field.rect.center()),
+            "{field:?}"
+        );
+        click(&mut app, &ctx, 1180.0, field.rect.center());
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::Text("Check the slides".into())],
+        );
+        frame(
+            &mut app,
+            &ctx,
+            1180.0,
+            vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: Some(egui::Key::Enter),
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        let Some(Dialog::Kanban(draft)) = &app.dialog else {
+            panic!("the card editor remains open");
+        };
+        let item = draft.details.checklist.last().unwrap();
+        assert_eq!(item.text, "Check the slides");
+        assert!(!item.done);
+        assert!(draft.checklist_input.is_empty());
     }
 
     #[test]
@@ -29778,7 +30599,7 @@ mod rail_tests {
         app.backend.record_demo_commands();
         scroll_to_schedule_history(&mut app, &ctx);
         ctx.enable_accesskit();
-        let output = ctx.run_ui(
+        let mut output = ctx.run_ui(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -29788,6 +30609,7 @@ mod rail_tests {
             },
             |ui| app.frame_ui(ui),
         );
+        output.textures_delta.clear();
         let tree = output.platform_output.accesskit_update.unwrap();
         let bounds = tree
             .nodes

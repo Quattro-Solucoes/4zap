@@ -2433,6 +2433,13 @@ pub(super) fn compact_list(app: &mut App, ui: &mut egui::Ui) {
             ui.ctx().request_repaint();
         }
     }
+    if target_row.is_some() && !column_shown {
+        ui.scroll_to_rect_animation(
+            output.inner_rect,
+            None,
+            egui::style::ScrollAnimation::none(),
+        );
+    }
     if !copy {
         ui.ctx().data_mut(|data| {
             data.insert_temp(
@@ -3423,6 +3430,10 @@ mod tests {
             output.textures_delta.clear();
         };
         frame(vec![]);
+        frame(scroll_short_rail());
+        for _ in 0..30 {
+            frame(vec![]);
+        }
         let rect = ctx
             .data(|data| data.get_temp::<Rect>(compact_chat_id(&first.id)))
             .expect("the rail draws every visible chat");
@@ -3593,6 +3604,19 @@ mod tests {
         output.textures_delta.clear();
     }
 
+    fn scroll_short_rail() -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(egui::pos2(26.0, 100.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, -600.0),
+                modifiers: egui::Modifiers::NONE,
+                phase: egui::TouchPhase::Move,
+                source: egui::MouseWheelSource::Unknown,
+            },
+        ]
+    }
+
     #[test]
     fn the_collapsed_list_lays_out_only_the_avatars_on_screen() {
         let (_directory, mut app, ids, ctx) = rail_app(2_000);
@@ -3719,6 +3743,10 @@ mod tests {
         app.settings.set_chat_lock_code(Some("0001"));
         app.search = "0001".into();
         rail_frame(&mut app, &ctx, vec![]);
+        rail_frame(&mut app, &ctx, scroll_short_rail());
+        for _ in 0..30 {
+            rail_frame(&mut app, &ctx, vec![]);
+        }
         for id in &ids {
             assert!(
                 ctx.data(|data| data.get_temp::<Rect>(compact_chat_id(id)))

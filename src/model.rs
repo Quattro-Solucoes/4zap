@@ -2876,6 +2876,8 @@ pub struct InfoPanel {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Dialog {
+    Kanban(crate::kanban::Editor),
+    ConfirmRemoveKanbanColumn(u64),
     ScheduleLocation,
     SchedulePoll,
     ScheduleTemplate,
@@ -3122,6 +3124,9 @@ pub fn forward_limit(frequently_forwarded: bool) -> usize {
 /// Actions queued by views and applied after drawing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    LoadKanban,
+    CreateKanbanCard(crate::kanban::MessageLink),
+    ChangeKanban(crate::kanban::Change),
     ScheduleText,
     PreviewScheduleTemplate,
     UseScheduleTemplate,

@@ -52,6 +52,19 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
         .backdrop_color(palette.shadow)
         .show(ctx, |ui| {
             ui.set_width(match dialog {
+                Dialog::Kanban(ref editor) => {
+                    use crate::kanban::Target;
+                    let width: f32 =
+                        if matches!(editor.target, Target::Card { .. } | Target::NewCard(_)) {
+                            540.0
+                        } else {
+                            360.0
+                        };
+                    width.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+                }
+                Dialog::ConfirmRemoveKanbanColumn(_) => {
+                    360.0_f32.min((ui.ctx().content_rect().width() - 48.0).max(1.0))
+                }
                 Dialog::Shortcuts => shortcuts_width(ui.ctx().content_rect().width()),
                 Dialog::About => 380.0,
                 Dialog::ConfirmUnlink => 380.0,
@@ -112,6 +125,10 @@ pub fn show(app: &mut App, ctx: &egui::Context) {
             });
             ui.spacing_mut().item_spacing.y = 8.0;
             match dialog {
+                Dialog::Kanban(editor) => super::kanban::editor(app, ui, editor),
+                Dialog::ConfirmRemoveKanbanColumn(id) => {
+                    super::kanban::confirm_remove_column(app, ui, id);
+                }
                 Dialog::CreatePoll(chat) => super::polls::create(app, ui, Some(&chat)),
                 Dialog::SendLocation(chat) => super::locations::send(app, ui, Some(&chat)),
                 Dialog::ScheduleLocation => super::locations::send(app, ui, None),

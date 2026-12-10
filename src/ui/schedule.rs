@@ -119,14 +119,15 @@ fn form(app: &mut App, ui: &mut Ui, palette: &Palette) {
             let offline = app.backend.is_offline();
             let draft = &mut app.schedule_draft;
             let previous_date_time = (draft.date, draft.time);
+            let earliest = Some(util::today());
             if ui.available_width() >= 320.0 {
                 ui.columns(2, |columns| {
-                    date_picker(&mut columns[0], palette, locale, &mut draft.date);
-                    time_picker(&mut columns[1], palette, locale, &mut draft.time);
+                    date_picker(&mut columns[0], palette, locale, &mut draft.date, earliest);
+                    time_picker(&mut columns[1], palette, locale, &mut draft.time, true);
                 });
             } else {
-                date_picker(ui, palette, locale, &mut draft.date);
-                time_picker(ui, palette, locale, &mut draft.time);
+                date_picker(ui, palette, locale, &mut draft.date, earliest);
+                time_picker(ui, palette, locale, &mut draft.time, true);
             }
             draft.date_time_edited |= previous_date_time != (draft.date, draft.time);
             let valid_time = schedule_time(draft.date, draft.time).is_some_and(|at| at > now());
@@ -160,11 +161,11 @@ fn form(app: &mut App, ui: &mut Ui, palette: &Palette) {
                     draft.can_use_picker().then_some(picker_open), &mut actions);
                 match &draft.attachment {
                     None => {
-                        required_field(message_editor(ui, palette, locale, id, &mut draft.text), heading.id);
+                        required_field(message_editor(ui, palette, locale, id, &mut draft.text, 6), heading.id);
                     }
                     Some(ScheduleAttachment::Files(_)) => {
                         let label = ui.label(text(locale, "Caption (optional)", "Legenda (opcional)"));
-                        message_editor(ui, palette, locale, id, &mut draft.text).labelled_by(label.id);
+                        message_editor(ui, palette, locale, id, &mut draft.text, 6).labelled_by(label.id);
                     }
                     Some(_) => {}
                 }
@@ -402,12 +403,13 @@ pub(crate) fn insert_emoji(ctx: &egui::Context, id: egui::Id, draft: &mut String
     ctx.memory_mut(|memory| memory.request_focus(id));
 }
 
-fn message_editor(
+pub(super) fn message_editor(
     ui: &mut Ui,
     palette: &Palette,
     locale: Locale,
     id: egui::Id,
     draft: &mut String,
+    rows: usize,
 ) -> egui::Response {
     use ComposerFormat::*;
     use egui::text::{CCursor, CCursorRange};
@@ -482,7 +484,7 @@ fn message_editor(
                 .id(id)
                 .frame(Frame::new().inner_margin(Margin::symmetric(8, 6)))
                 .desired_width(ui.available_width())
-                .desired_rows(6)
+                .desired_rows(rows)
                 .show(ui)
         })
         .inner;
@@ -521,7 +523,7 @@ fn picker_button(ui: &mut Ui, palette: &Palette, icon: Icon, label: &str) -> egu
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
-fn date_label(locale: Locale, date: Date) -> String {
+pub(super) fn date_label(locale: Locale, date: Date) -> String {
     if portuguese(locale) {
         format!("{:02}/{:02}/{}", date.day(), date.month(), date.year())
     } else {
@@ -529,20 +531,36 @@ fn date_label(locale: Locale, date: Date) -> String {
     }
 }
 
-fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Option<Date>) {
-    let heading = required_label(ui, palette, &text(locale, "Date", "Data"));
+pub(super) fn date_picker(
+    ui: &mut Ui,
+    palette: &Palette,
+    locale: Locale,
+    chosen: &mut Option<Date>,
+    earliest: Option<Date>,
+) {
+    let heading = text(locale, "Date", "Data");
+    let heading = if earliest.is_some() {
+        required_label(ui, palette, &heading)
+    } else {
+        ui.strong(heading)
+    };
     let label = chosen.map_or_else(
         || text(locale, "Select date", "Selecionar data").into_owned(),
         |date| date_label(locale, date),
     );
-    let button = required_field(
-        picker_button(ui, palette, Icon::Calendar, &label),
-        heading.id,
-    );
+    let button = picker_button(ui, palette, Icon::Calendar, &label);
+    let button = if earliest.is_some() {
+        required_field(button, heading.id)
+    } else {
+        button.labelled_by(heading.id)
+    };
     let today = util::today();
     let id = button.id.with("month");
     if button.clicked() {
-        let month = chosen.unwrap_or(today).max(today).first_of_month();
+        let initial = chosen.unwrap_or(today);
+        let month = earliest
+            .map_or(initial, |earliest| initial.max(earliest))
+            .first_of_month();
         ui.ctx().data_mut(|data| data.insert_temp(id, month));
     }
     egui::Popup::menu(&button)
@@ -557,16 +575,19 @@ fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Opti
             let mut next = month;
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled_ui(month > today.first_of_month(), |ui| {
-                        theme::icon_button(
-                            ui,
-                            Icon::ChevronLeft,
-                            16.0,
-                            palette.secondary,
-                            palette.text,
-                            &gettext(locale, "Previous month"),
-                        )
-                    })
+                    .add_enabled_ui(
+                        earliest.is_none_or(|earliest| month > earliest.first_of_month()),
+                        |ui| {
+                            theme::icon_button(
+                                ui,
+                                Icon::ChevronLeft,
+                                16.0,
+                                palette.secondary,
+                                palette.text,
+                                &gettext(locale, "Previous month"),
+                            )
+                        },
+                    )
                     .inner
                     .clicked()
                 {
@@ -607,7 +628,7 @@ fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Opti
                         "schedule-day",
                         month,
                         chosen.map(|date| date..=date),
-                        |day| day >= today,
+                        |day| earliest.is_none_or(|earliest| day >= earliest),
                     )
                 })
                 .inner;
@@ -618,13 +639,29 @@ fn date_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Opti
         });
 }
 
-fn time_picker(ui: &mut Ui, palette: &Palette, locale: Locale, chosen: &mut Option<Time>) {
-    let heading = required_label(ui, palette, &text(locale, "Time", "Horário"));
+pub(super) fn time_picker(
+    ui: &mut Ui,
+    palette: &Palette,
+    locale: Locale,
+    chosen: &mut Option<Time>,
+    required: bool,
+) {
+    let heading = text(locale, "Time", "Horário");
+    let heading = if required {
+        required_label(ui, palette, &heading)
+    } else {
+        ui.strong(heading)
+    };
     let label = chosen.map_or_else(
         || text(locale, "Select time", "Selecionar horário").into_owned(),
         |time| format!("{:02}:{:02}", time.hour(), time.minute()),
     );
-    let button = required_field(picker_button(ui, palette, Icon::Clock, &label), heading.id);
+    let button = picker_button(ui, palette, Icon::Clock, &label);
+    let button = if required {
+        required_field(button, heading.id)
+    } else {
+        button.labelled_by(heading.id)
+    };
     let opened = button.clicked();
     let id = button.id.with("time");
     if opened {
@@ -1709,6 +1746,7 @@ mod tests {
                     Locale::PortugueseBrazil,
                     id,
                     &mut draft.borrow_mut(),
+                    6,
                 );
                 assert!(editor.rect.height() >= 6.0 * ui.text_style_height(&TextStyle::Body));
             };
@@ -1893,7 +1931,13 @@ mod tests {
         let chosen = std::cell::Cell::new(None);
         let mut draw = |ui: &mut Ui| {
             let mut value = chosen.get();
-            date_picker(ui, &Palette::dark(), Locale::English, &mut value);
+            date_picker(
+                ui,
+                &Palette::dark(),
+                Locale::English,
+                &mut value,
+                Some(util::today()),
+            );
             chosen.set(value);
         };
         let shapes = frame(&ctx, Vec::new(), &mut draw);
@@ -1920,7 +1964,7 @@ mod tests {
         let chosen = std::cell::Cell::new(Some(Time::MIN));
         let mut draw = |ui: &mut Ui| {
             let mut value = chosen.get();
-            time_picker(ui, &Palette::dark(), Locale::English, &mut value);
+            time_picker(ui, &Palette::dark(), Locale::English, &mut value, true);
             chosen.set(value);
         };
         let shapes = frame(&ctx, Vec::new(), &mut draw);

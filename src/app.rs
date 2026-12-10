@@ -4161,7 +4161,19 @@ impl App {
                     && let Some(Dialog::ConfirmBlock { chat, .. }) = &mut self.dialog
                     && chat == &from
                 {
-                    *chat = to;
+                    *chat = to.clone();
+                }
+                if let Some(Ok(board)) = &mut self.kanban {
+                    for source in board.sources_mut().filter(|source| source.chat == from) {
+                        source.chat.clone_from(&to);
+                    }
+                }
+                if !self.events_hidden
+                    && let Some(Dialog::Kanban(editor)) = &mut self.dialog
+                    && let Some(source) = &mut editor.details.source
+                    && source.chat == from
+                {
+                    source.chat = to;
                 }
                 self.blocklist = state;
                 self.apply_backend_event(Event::Chats(chats), live);
@@ -4217,6 +4229,15 @@ impl App {
                 self.call_log_loaded = true;
             }
             Event::ScheduledTexts(rows) => self.scheduled_texts = rows,
+            Event::Kanban(result) => {
+                if result.is_err() && matches!(self.kanban, Some(Ok(_))) {
+                    if !self.events_hidden {
+                        self.toast_error(crate::ui::kanban::save_error(self.locale));
+                    }
+                } else {
+                    self.kanban = Some(result);
+                }
+            }
             Event::ScheduleTemplateLoaded(result) => {
                 let draft = &mut self.schedule_template;
                 if !draft.loaded {
@@ -4576,7 +4597,7 @@ impl App {
                     self.settle_pending_follow(&chat, messages_empty, complete);
                 }
                 if live && self.open_chat.as_deref() == Some(chat.as_str()) {
-                    if !older && (self.at_bottom || was_empty) {
+                    if !older && (self.at_bottom || was_empty) && self.scroll_anchor.is_none() {
                         self.scroll_to_bottom = true;
                     }
                     if bare {
@@ -5746,6 +5767,7 @@ impl App {
                 }
             }
             LinkStatus::LoggedOut => {
+                self.kanban = None;
                 if live {
                     self.invalidate_composer_undo();
                 }
@@ -8191,6 +8213,9 @@ impl App {
                     }
                     self.backend.send(Command::LoadScheduledTexts);
                 }
+                if page == Page::Kanban {
+                    self.apply(Action::LoadKanban, ctx);
+                }
                 // Privacy can change on the phone at any time, and nothing
                 // announces it: read it again whenever Settings opens.
                 if page == Page::Settings && self.page != Page::Settings && self.is_connected() {
@@ -8250,6 +8275,48 @@ impl App {
                     // Settings open unfiltered next time.
                     self.settings_search.clear();
                     self.refocus_composer(ctx);
+                }
+            }
+            Action::LoadKanban => {
+                if self.backend.is_offline() {
+                    if !matches!(self.kanban, Some(Ok(_))) {
+                        self.kanban = Some(Ok(crate::kanban::Board::default()));
+                    }
+                } else {
+                    self.backend.send(Command::LoadKanban);
+                }
+            }
+            Action::CreateKanbanCard(source) => {
+                if !self.chat(&source.chat).is_some_and(|chat| !chat.locked)
+                    || !self
+                        .conversations
+                        .get(&source.chat)
+                        .and_then(|conversation| conversation.message(&source.message))
+                        .is_some_and(|message| {
+                            crate::kanban::MessageLink::supports(&message.content)
+                        })
+                {
+                    return;
+                }
+                if !matches!(self.kanban, Some(Ok(_))) {
+                    self.apply(Action::LoadKanban, ctx);
+                }
+                let mut editor =
+                    crate::kanban::Editor::new(crate::kanban::Target::NewCard(None), "");
+                editor.details.source = Some(source);
+                self.apply(Action::ShowDialog(Dialog::Kanban(editor)), ctx);
+            }
+            Action::ChangeKanban(change) => {
+                if (self.page == Page::Kanban || matches!(self.dialog, Some(Dialog::Kanban(_))))
+                    && matches!(self.kanban, Some(Ok(_)))
+                {
+                    if self.backend.is_offline() {
+                        if let Some(Ok(board)) = &mut self.kanban {
+                            board.apply(change);
+                        }
+                    } else {
+                        self.backend.send(Command::ChangeKanban(change));
+                    }
                 }
             }
             Action::ScheduleText => {
@@ -10185,6 +10252,9 @@ impl App {
                 self.backend.send(Command::SetFavorite(chat, favorite));
             }
             Action::ShowDialog(dialog) => {
+                if matches!(dialog, Dialog::Kanban(_)) {
+                    crate::ui::kanban::focus_editor(ctx);
+                }
                 self.cancel_contact_dialog_request();
                 self.clear_chat_lock_entry();
                 if dialog == Dialog::BlockedContacts {

@@ -4987,7 +4987,7 @@ pub(crate) fn open_reaction_picker_action(chat: &str, message: &str, from_list: 
     }
 }
 
-/// Draws the Smile, Reply and Forward controls beside a hovered message; the
+/// Draws the React, Reply, Forward and Create card controls beside a hovered message; the
 /// Smile opens the existing picker.
 /// These hover controls are for the pointer only. They use `Sense::CLICK`, which
 /// is not focusable and adds no accessibility node; the message menu and the
@@ -5053,12 +5053,34 @@ fn reaction_affordance(
     let forward_rect = rect.translate(vec2(outward * if reply_fits { 2.0 } else { 1.0 }, 0.0));
     let forward_fits =
         crate::app::can_select(&message.content) && bounds.contains_rect(forward_rect);
+    let can_create = !view.chat.locked && crate::kanban::MessageLink::supports(&message.content);
+    let card_rect = if forward_fits {
+        forward_rect.translate(vec2(outward, 0.0))
+    } else if reply_fits {
+        reply_rect.translate(vec2(outward, 0.0))
+    } else {
+        rect.translate(vec2(outward, 0.0))
+    };
+    let card_rect = if bounds.contains_rect(card_rect) {
+        card_rect
+    } else {
+        reaction_affordance_rect(shown, bounds, outward > 0.0)
+    };
+    let card_fits = can_create
+        && bounds.contains_rect(card_rect)
+        && !card_rect.intersects(rect)
+        && !card_rect.intersects(shown);
     let reach = if forward_fits {
         rect.union(forward_rect)
     } else if reply_fits {
         rect.union(reply_rect)
     } else {
         rect
+    };
+    let reach = if card_fits {
+        reach.union(card_rect)
+    } else {
+        reach
     };
     ui.ctx().data_mut(|data| {
         data.insert_temp(bubble.id.with("forward-rect"), forward_rect);
@@ -5162,6 +5184,38 @@ fn reaction_affordance(
             actions.push(Action::ShowDialog(Dialog::Forward {
                 chat: view.chat.id.clone(),
                 messages: vec![target],
+            }));
+        }
+    }
+    if card_fits && uncovered && revealed && ui.is_rect_visible(card_rect) {
+        #[cfg(test)]
+        ui.ctx()
+            .data_mut(|data| data.insert_temp(bubble.id.with("create-card-rect"), card_rect));
+        let button = ui.interact(card_rect, bubble.id.with("create-card"), Sense::CLICK);
+        floating_circle(ui, &view.palette, card_rect, button.hovered());
+        theme::paint_icon(
+            ui,
+            Icon::Kanban,
+            card_rect.shrink(5.0),
+            15.0,
+            if button.hovered() {
+                view.palette.text
+            } else {
+                view.palette.secondary
+            },
+        );
+        if button
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .on_hover_text(super::kanban::create_card_label(view.locale))
+            .clicked()
+        {
+            let message = ui
+                .ctx()
+                .data(|data| data.get_temp::<String>(album_target))
+                .unwrap_or_else(|| message.id.clone());
+            actions.push(Action::CreateKanbanCard(crate::kanban::MessageLink {
+                chat: view.chat.id.clone(),
+                message,
             }));
         }
     }
@@ -7657,6 +7711,7 @@ fn message_menu_labels(locale: crate::i18n::Locale) -> Vec<String> {
         gettext(locale, "Pin message"),
         gettext(locale, "Unpin message"),
         gettext(locale, "Forward"),
+        super::kanban::create_card_label(locale),
         gettext(locale, "Open in the viewer"),
         gettext(locale, "Select"),
         gettext(locale, "Copy link"),
@@ -8040,6 +8095,21 @@ fn context_menu(
         )
     {
         actions.push(forward_action(chat, &message.id));
+    }
+    if matches!(origin, MenuOrigin::Chat)
+        && !view.chat.locked
+        && crate::kanban::MessageLink::supports(&message.content)
+        && item(
+            ui,
+            Icon::Kanban,
+            &super::kanban::create_card_label(view.locale),
+        )
+    {
+        actions.push(Action::CreateKanbanCard(crate::kanban::MessageLink {
+            chat: chat.clone(),
+            message: message.id.clone(),
+        }));
+        ui.close();
     }
     // A photo opens the viewer on its own click; a clip plays in its bubble
     // there, so this is how the album is reached from a chat that holds no
@@ -15069,14 +15139,14 @@ mod reaction_tests {
             assert!(measured.contains(label), "menu width leaves out {label}");
         }
         // The fixtures reach every entry a list row's menu can show. A private
-        // reply starts from the group on screen, and Copy link only appears
-        // when right-clicking a link inside a chat bubble.
+        // reply starts from the group on screen. Creating a card and copying
+        // a link are also actions on messages in the open conversation.
         let undrawn: Vec<&str> = measured
             .iter()
             .map(String::as_str)
             .filter(|label| !labels.iter().any(|drawn| drawn == label))
             .collect();
-        assert_eq!(undrawn, ["Reply privately", "Copy link"]);
+        assert_eq!(undrawn, ["Reply privately", "Create card", "Copy link"]);
         // Hover texts are not in the accessibility tree (React with any
         // emoji is, as its button's name).
         labels.extend(["React with any emoji".into(), "Remove your reaction".into()]);
@@ -15088,6 +15158,15 @@ mod reaction_tests {
             "not translatable: {untranslatable:?}"
         );
         for label in message_menu_labels(crate::i18n::Locale::English) {
+            // The Kanban label has a Portuguese translation in the view.
+            // New message IDs enter the template when it is regenerated on main.
+            if label == "Create card" {
+                assert_eq!(
+                    super::super::kanban::create_card_label(crate::i18n::Locale::PortugueseBrazil),
+                    "Criar card"
+                );
+                continue;
+            }
             assert!(
                 translatable(&label),
                 "menu width uses untranslatable {label}"

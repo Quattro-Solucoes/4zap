@@ -86,12 +86,14 @@ protocol. These notes are for coding agents and new contributors.
   Views draw the active account through `App`'s `Deref` to `Account`.
   A navigation rail (`src/ui/rail.rs`) runs down the left of the chat list
   on every platform, 52 points wide and a shade darker than the list:
-  Chats, Calls, Updates and Communities at the top, the one on screen lit
-  (Calls, Updates, Communities and Starred are left through Chats or Escape,
-  never toggled); Starred, Archived and
-  Locked (while there are such chats; they open in the list column),
-  Settings and our own avatar at the bottom. While the list is hidden the
-  chats' avatars fill it between the two (`chats::compact_list`); beside the
+  chats, calls, Kanban, updates, communities, and the other navigation
+  shortcuts are grouped at the top. Settings and our own avatar stay at
+  the bottom.
+  The open destination is lit. Calls, Updates, Communities and Starred
+  are left through Chats or Escape, never toggled. Archived and Locked
+  appear while there are such chats and open in the list column. While the
+  list is hidden, the chats' avatars fill the rail between the two groups
+  (`chats::compact_list`); beside the
   list they would only repeat it. On macOS the traffic lights reach
   past it over the header beside it, which leaves `rail::lights_overhang`
   free; a narrow window hides the rail with the list. The Calls tab keeps

@@ -8192,6 +8192,12 @@ impl Worker {
                 preview,
             } => self.send_text(chat, text, quoting, mentions, preview, None),
             Command::LoadScheduledTexts => self.emit_scheduled_texts(),
+            Command::LoadKanban => {
+                self.emit_kanban(self.archive.kanban_board());
+            }
+            Command::ChangeKanban(change) => {
+                self.emit_kanban(self.archive.change_kanban(change));
+            }
             Command::PrependProfileName(enabled) => self.prepend_profile_name = enabled,
             Command::LoadScheduleTemplate => self.load_schedule_template(),
             Command::SaveScheduleTemplate(config) => self.save_schedule_template(&config),
@@ -12400,6 +12406,16 @@ impl Worker {
         true
     }
 
+    fn emit_kanban(&self, result: anyhow::Result<crate::kanban::Board>) {
+        let board = result.map(|mut board| {
+            for source in board.sources_mut() {
+                source.chat = self.canonical_str(&source.chat);
+            }
+            board
+        });
+        self.emit(Event::Kanban(board.map_err(|_| ())));
+    }
+
     fn load_until(&mut self, chat: ChatId, id: String, before: super::PageKey) {
         if self.withhold(WithheldPage::Until(
             chat.clone(),
@@ -12424,6 +12440,9 @@ impl Worker {
             .messages_range(&chat, target.timestamp, (before.0, &before.1), 2000)
         {
             Ok(mut messages) => {
+                if !messages.iter().any(|message| message.id == id) {
+                    messages.push(target);
+                }
                 for message in &mut messages {
                     self.polish(message);
                 }

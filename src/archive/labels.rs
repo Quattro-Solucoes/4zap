@@ -181,16 +181,21 @@ fn clean_name(name: &str) -> String {
 /// Anything else falls back to [`DEFAULT_COLOR`], so a stray paste cannot make
 /// a label invisible.
 pub fn clean_color(color: &str) -> String {
+    normalize_color(color).unwrap_or_else(|| DEFAULT_COLOR.to_owned())
+}
+
+/// Returns the canonical RGB spelling of a valid hexadecimal colour.
+pub(crate) fn normalize_color(color: &str) -> Option<String> {
     let raw = color.trim().trim_start_matches('#');
     let expanded = match raw.len() {
         3 => raw.chars().flat_map(|c| [c, c]).collect::<String>(),
         6 => raw.to_owned(),
-        _ => return DEFAULT_COLOR.to_owned(),
+        _ => return None,
     };
     if !expanded.chars().all(|c| c.is_ascii_hexdigit()) {
-        return DEFAULT_COLOR.to_owned();
+        return None;
     }
-    format!("#{}", expanded.to_ascii_lowercase())
+    Some(format!("#{}", expanded.to_ascii_lowercase()))
 }
 
 #[cfg(test)]

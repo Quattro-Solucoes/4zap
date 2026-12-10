@@ -1,7 +1,6 @@
-//! The left rail shows Chats, Calls, Kanban, Updates and Communities at the
-//! top. The lower group offers cross-account unread chats, Starred, Labels,
-//! Scheduled, Archived, Locked, Settings and the account switcher. When the
-//! chat list is hidden, chat avatars fill the space between the groups.
+//! The left rail groups navigation shortcuts at the top, with Settings and
+//! the account switcher at the bottom. Chat avatars fill the space between
+//! the groups when the chat list is hidden.
 
 use egui::{Frame, Margin, Rect, Sense, Vec2, vec2};
 
@@ -24,11 +23,10 @@ const ICON: f32 = 20.0;
 /// Our avatar at the foot of the rail.
 const AVATAR: f32 = 32.0;
 /// Room around every plate: above the first, between each and the next, below
-/// the avatar, and beside each (the rail is a plate and twice this wide), so a
-/// plate sits as far from the window's top and bottom as from its side.
+/// the avatar, and beside each (the rail is a plate and twice this wide).
 const GAP: f32 = 8.0;
 /// The least height the chats' avatars take. If the rail cannot fit this
-/// and both groups, the whole rail scrolls below the window buttons.
+/// and the navigation buttons, the whole rail scrolls below the caption buttons.
 const MIN_AVATARS: f32 = 64.0;
 /// Width of the line between the destinations and the chats' avatars.
 const DIVIDER: f32 = 24.0;
@@ -190,9 +188,8 @@ impl Destination {
     }
 }
 
-/// The rail as a fixed panel on the left, with the chats' avatars between
-/// its two groups. `hidden` says the chat list is hidden: the rail then
-/// offers to show it again and stands beside the conversation.
+/// The rail as a fixed panel on the left. With the chat list hidden, the
+/// rail shows the button to bring it back and the chat avatars.
 pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
     let palette = app.palette;
     // Its own panel id: sharing the list's would hand that resizable panel
@@ -222,31 +219,27 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
         } else {
             ui.add_space(GAP);
         }
-        let bottom: Vec<Destination> = [
+        let destinations: Vec<Destination> = [
+            Destination::Chats,
+            Destination::Calls,
+            Destination::Kanban,
+            Destination::Updates,
+            Destination::Communities,
             Destination::AllUnread,
             Destination::Starred,
             Destination::Labels,
             Destination::Scheduled,
             Destination::Archived,
             Destination::Locked,
-            Destination::Settings,
         ]
         .into_iter()
         .filter(|destination| destination.offered(app))
         .collect();
-        let foot = bottom.len() as f32 * (PLATE + GAP) + GAP + AVATAR + GAP;
-        let top = [
-            Destination::Chats,
-            Destination::Calls,
-            Destination::Kanban,
-            Destination::Updates,
-            Destination::Communities,
-        ];
-        let minimum = top.len() as f32 * PLATE
-            + (top.len() - 1) as f32 * GAP
-            + foot
+        let footer = PLATE + AVATAR + 3.0 * GAP;
+        let minimum = destinations.len() as f32 * (PLATE + GAP) - GAP
+            + footer
             + if hidden {
-                CELL + GAP + MIN_AVATARS
+                CELL + 2.0 * GAP + MIN_AVATARS
             } else {
                 0.0
             };
@@ -264,19 +257,17 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
             area = area.vertical_scroll_offset(0.0);
         }
         area.show(ui, |ui| {
-            // Keep the usual spacing in a tall window. In a short one
-            // the content keeps its minimum height and scrolls instead
-            // of leaving the bottom buttons beyond the window.
+            // Keep the controls and the compact list reachable when the
+            // viewport is shorter than their minimum combined height.
             ui.set_height(height);
-            for (index, destination) in top.into_iter().enumerate() {
+            for (index, destination) in destinations.into_iter().enumerate() {
                 if index > 0 {
                     ui.add_space(GAP);
                 }
                 destination_button(app, ui, &palette, destination, PLATE);
             }
             if hidden {
-                // A cell of its own under the top buttons: nothing above it moves
-                // when the list comes and goes.
+                ui.add_space(GAP);
                 show_list_button(app, ui, &palette);
                 ui.add_space(GAP / 2.0);
                 let line = Rect::from_center_size(
@@ -285,9 +276,9 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                 );
                 ui.painter().rect_filled(line, 0.0, palette.outline);
                 ui.add_space(GAP / 2.0);
-                let middle = (ui.available_height() - foot).max(MIN_AVATARS);
+                let list_height = (ui.available_height() - footer).max(MIN_AVATARS);
                 ui.allocate_ui_with_layout(
-                    vec2(width, middle),
+                    vec2(width, list_height),
                     egui::Layout::top_down(egui::Align::Center),
                     |ui| {
                         ui.spacing_mut().item_spacing.y = row_gap;
@@ -295,12 +286,8 @@ pub fn show(app: &mut App, ui: &mut egui::Ui, hidden: bool) {
                     },
                 );
             }
-            let rest = (ui.available_height() - foot).max(0.0);
-            ui.add_space(rest);
-            for destination in bottom {
-                ui.add_space(GAP);
-                destination_button(app, ui, &palette, destination, PLATE);
-            }
+            ui.add_space((ui.available_height() - footer).max(0.0) + GAP);
+            destination_button(app, ui, &palette, Destination::Settings, PLATE);
             ui.add_space(GAP);
             ui.vertical_centered(|ui| {
                 super::accounts::avatar_button(app, ui, AVATAR).tab_stop(Stop::Profile);

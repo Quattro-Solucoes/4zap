@@ -38,6 +38,9 @@ pub enum Stop {
     Chats,
     Calls,
     Kanban,
+    Updates,
+    Communities,
+    AllUnread,
     Starred,
     Labels,
     Scheduled,
@@ -62,6 +65,10 @@ pub enum Stop {
     Label(u8),
     ManageLabels,
     ViewAllLabels,
+    /// Interactive controls inside the Communities list and overview pane.
+    CommunityBack,
+    CommunityList(u16),
+    CommunityOverview(u16),
 }
 
 #[derive(Clone, Copy, Debug)]

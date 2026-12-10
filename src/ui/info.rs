@@ -205,12 +205,14 @@ fn header(
         ui.add_space(short);
     }
     // A vibrant chat header has no edge (its messages scroll on under it),
-    // so this one draws none either.
+    // so this one draws none either. Otherwise its hairline sits inside the
+    // header, as the chat header's does, so the two meet in one line at
+    // every display scale.
     if !palette.vibrant() {
-        ui.painter().hline(
-            ui.max_rect().x_range(),
-            bottom,
-            Stroke::new(1.0, palette.outline),
+        ui.painter().rect_filled(
+            Rect::from_x_y_ranges(ui.max_rect().x_range(), (bottom - 1.0)..=bottom),
+            0.0,
+            palette.outline,
         );
     }
 }
@@ -297,7 +299,12 @@ impl Shown {
 /// The chat's picture, name, details, actions and members.
 fn overview(app: &mut App, ui: &mut egui::Ui, id: &str, overlay: bool) {
     let shown = Shown::of(app, id);
-    let title = if shown.group {
+    let is_announcements = app
+        .chat(id)
+        .is_some_and(|chat| app.is_community_announcements(chat));
+    let title = if is_announcements {
+        crate::i18n::gettext(app.locale, "Community info")
+    } else if shown.group {
         crate::i18n::gettext(app.locale, "Group info")
     } else if shown.channel {
         crate::i18n::gettext(app.locale, "Channel info")
@@ -338,6 +345,7 @@ fn view_photo(picture: &std::path::Path) -> Action {
 /// The picture, name, details, actions and members, top to bottom.
 fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
     let palette = app.palette;
+    let locale = app.locale;
     let id = shown.id.as_str();
     let name = shown.name.as_str();
     // The photo takes the panel's width, up to a portrait size.
@@ -480,8 +488,10 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
                     );
                     field.inner
                 };
-                let first_field = name_field(ui, first, "contact-first", "First name");
-                let last_field = name_field(ui, last, "contact-last", "Surname");
+                let first_hint = crate::i18n::gettext(locale, "First name");
+                let last_hint = crate::i18n::gettext(locale, "Surname");
+                let first_field = name_field(ui, first, "contact-first", first_hint.as_ref());
+                let last_field = name_field(ui, last, "contact-last", last_hint.as_ref());
                 if ui.memory(|memory| memory.focused().is_none()) {
                     first_field.request_focus();
                 }
@@ -493,7 +503,7 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
                     18.0,
                     palette.secondary,
                     palette.accent,
-                    &crate::i18n::gettext(app.locale, "Save name (Enter)"),
+                    &crate::i18n::gettext(locale, "Save name (Enter)"),
                 )
                 .tab_stop(Stop::InfoControl(NAME_CHECK_STOP))
                 .clicked()
@@ -545,17 +555,13 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
             }
         }
         if let Some(until) = shown.muted_until {
-            theme::text(
-                ui,
-                if until == 0 {
-                    crate::i18n::gettext(app.locale, "Muted").into_owned()
-                } else {
-                    crate::i18n::gettext(app.locale, "Muted until {time}")
-                        .replace("{time}", &crate::util::chat_stamp(app.locale, until))
-                },
-                theme::regular(12.5),
-                palette.secondary,
-            );
+            let muted = if until == 0 {
+                crate::i18n::gettext(locale, "Muted").into_owned()
+            } else {
+                crate::i18n::gettext(locale, "Muted until {}")
+                    .replace("{}", &crate::util::chat_stamp(locale, until))
+            };
+            theme::text(ui, muted, theme::regular(12.5), palette.secondary);
         }
         // Keep a known timer visible even when the group's permissions make
         // it read-only. An editable chat with no known timer still offers the
@@ -633,38 +639,22 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
                 (7_776_000, crate::i18n::gettext(app.locale, "90 days")),
             ];
             let mut selected = None;
-            egui::Popup::menu(&response)
-                // The click opens it, as any menu button's does; replacing
-                // that command with `None` would leave it shut for good.
-                .open_memory(if can_change {
-                    response.clicked().then_some(egui::SetOpenCommand::Toggle)
-                } else {
-                    Some(egui::SetOpenCommand::Bool(false))
-                })
-                .align(egui::RectAlign::BOTTOM)
-                .width(widgets::menu_width(
-                    ui,
-                    &choices
-                        .iter()
-                        .map(|(_, label)| label.as_ref())
-                        .collect::<Vec<_>>(),
-                    true,
-                ))
-                .frame(widgets::menu_frame(&palette))
-                .show(|ui| {
-                    for (seconds, label) in &choices {
-                        if widgets::menu_item_enabled(
-                            ui,
-                            &palette,
-                            (shown.timer_seconds == Some(*seconds)).then_some(Icon::Check),
-                            label,
-                            can_change,
-                        ) {
-                            selected = Some(*seconds);
-                            ui.close();
-                        }
+            let menu_id = response.id.with("popup");
+            if !can_change {
+                egui::Popup::close_id(ui.ctx(), menu_id);
+            }
+            fastframe_ui::Menu::new().id(menu_id).show(&response, |ui| {
+                for (seconds, label) in &choices {
+                    if super::menu::item_enabled(
+                        ui,
+                        (shown.timer_seconds == Some(*seconds)).then_some(Icon::Check),
+                        label,
+                        can_change,
+                    ) {
+                        selected = Some(*seconds);
                     }
-                });
+                }
+            });
             if let Some(seconds) = selected {
                 app.actions.push(Action::SetDisappearingTimer {
                     chat: id.to_owned(),
@@ -755,6 +745,12 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
     }
     // A locked chat's media stays in the locked folder: the section is not
     // there, rather than empty.
+    if let Some(chat_snapshot) = app.chat(id).cloned()
+        && let Some(community) = app.community_of_chat(&chat_snapshot).cloned()
+    {
+        let is_announcements = app.is_community_announcements(&chat_snapshot);
+        super::communities::info_section(app, ui, &community, id, is_announcements);
+    }
     if app.info_media_allowed() {
         ui.add_space(8.0);
         media_row(app, ui, id, overlay);
@@ -806,12 +802,13 @@ fn identity(app: &mut App, ui: &mut egui::Ui, shown: &Shown, overlay: bool) {
 /// The actions the chat offers, as many per row as fit, centred.
 fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable: bool) {
     let palette = app.palette;
+    let locale = app.locale;
     let id = shown.id.as_str();
-    let mut buttons: Vec<(Icon, &str, Vec<Action>)> = Vec::new();
+    let mut buttons: Vec<(Icon, String, Vec<Action>)> = Vec::new();
     if !shown.group && !mine {
         buttons.push((
             Icon::MessageCircle,
-            "Message",
+            crate::i18n::gettext(locale, "Message").into_owned(),
             vec![
                 Action::StartChat {
                     id: id.to_owned(),
@@ -831,7 +828,12 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
             .is_some_and(|full| !full.is_empty());
         buttons.push((
             Icon::User,
-            if known { "Rename" } else { "Add to contacts" },
+            if known {
+                crate::i18n::gettext(locale, "Rename")
+            } else {
+                crate::i18n::gettext(locale, "Add to contacts")
+            }
+            .into_owned(),
             vec![Action::EditContact {
                 id: id.to_owned(),
                 name: shown.name.trim_start_matches('~').to_owned(),
@@ -841,7 +843,7 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
     if let Some(phone) = &shown.phone {
         buttons.push((
             Icon::Copy,
-            "Copy number",
+            crate::i18n::gettext(locale, "Copy number").into_owned(),
             vec![Action::CopyText(format!("+{phone}"))],
         ));
     }
@@ -849,13 +851,13 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
         buttons.push(if shown.muted {
             (
                 Icon::Bell,
-                "Unmute",
+                crate::i18n::gettext(locale, "Unmute").into_owned(),
                 vec![Action::SetMuted(id.to_owned(), None)],
             )
         } else {
             (
                 Icon::BellOff,
-                "Mute",
+                crate::i18n::gettext(locale, "Mute").into_owned(),
                 vec![Action::SetMuted(id.to_owned(), Some(0))],
             )
         });
@@ -865,16 +867,22 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
             } else {
                 Icon::Pin
             },
-            if shown.pinned { "Unpin" } else { "Pin" },
+            if shown.pinned {
+                crate::i18n::gettext(locale, "Unpin")
+            } else {
+                crate::i18n::gettext(locale, "Pin")
+            }
+            .into_owned(),
             vec![Action::SetPinned(id.to_owned(), !shown.pinned)],
         ));
         buttons.push((
             Icon::Archive,
             if shown.archived {
-                "Unarchive"
+                crate::i18n::gettext(locale, "Unarchive")
             } else {
-                "Archive"
-            },
+                crate::i18n::gettext(locale, "Archive")
+            }
+            .into_owned(),
             vec![
                 Action::SetArchived(id.to_owned(), !shown.archived),
                 Action::CloseInfo,
@@ -890,7 +898,7 @@ fn actions(app: &mut App, ui: &mut egui::Ui, shown: &Shown, mine: bool, editable
         let mut end = start;
         let mut total = 0.0;
         while end < buttons.len() {
-            let width = theme::soft_button_width(ui, buttons[end].1, true);
+            let width = theme::soft_button_width(ui, &buttons[end].1, true);
             let grown = if end == start {
                 width
             } else {
@@ -936,13 +944,9 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
     let Some((_, members)) = app.info_members.take() else {
         return;
     };
-    theme::text(
-        ui,
-        crate::i18n::gettext(app.locale, "Members ({count})")
-            .replace("{count}", &members.len().to_string()),
-        theme::medium(12.5),
-        palette.secondary,
-    );
+    let heading =
+        crate::i18n::gettext(app.locale, "Members ({})").replace("{}", &members.len().to_string());
+    theme::text(ui, heading, theme::medium(12.5), palette.secondary);
     ui.add_space(4.0);
     if shown.can_add {
         let label = crate::i18n::gettext(app.locale, "Add members");
@@ -1087,20 +1091,17 @@ fn members(app: &mut App, ui: &mut egui::Ui, shown: &Shown, window: f32, photo: 
                 }
                 // The menu opens from its button or a right-click on the row.
                 if let Some(more) = &more {
-                    let width = member_menu_width(ui, locale, &changes);
-                    for popup in [
-                        egui::Popup::menu(more),
-                        egui::Popup::context_menu(&response),
-                    ] {
-                        popup
-                            .width(width)
-                            .frame(widgets::menu_frame(&palette))
-                            .show(|ui| {
-                                if let Some(change) = member_menu(ui, &palette, locale, &changes) {
-                                    chosen = Some((member.clone(), change));
-                                    ui.close();
-                                }
-                            });
+                    let pick =
+                        |ui: &mut fastframe_ui::MenuUi<'_>| member_menu(ui, locale, &changes);
+                    let from_button = fastframe_ui::Menu::new()
+                        .id(more.id.with("popup"))
+                        .show(more, pick)
+                        .flatten();
+                    let from_row = fastframe_ui::Menu::new()
+                        .show_context(&response, pick)
+                        .flatten();
+                    if let Some(change) = from_button.or(from_row) {
+                        chosen = Some((member.clone(), change));
                     }
                 }
                 if response
@@ -1950,15 +1951,14 @@ fn invite_link(app: &mut App, ui: &mut egui::Ui, id: &str, can_reset: bool) {
 
 /// The member menu's items for `changes`, returning the one picked.
 fn member_menu(
-    ui: &mut egui::Ui,
-    palette: &theme::Palette,
+    ui: &mut fastframe_ui::MenuUi<'_>,
     locale: crate::i18n::Locale,
     changes: &[crate::group_admin::MemberChange],
 ) -> Option<crate::group_admin::MemberChange> {
     let mut picked = None;
     for change in changes {
         let (icon, label) = member_menu_item(locale, *change);
-        if widgets::menu_item(ui, palette, Some(icon), &label) {
+        if super::menu::item(ui, Some(icon), &label) {
             picked = Some(*change);
         }
     }
@@ -1984,19 +1984,6 @@ fn member_menu_item(
             crate::i18n::gettext(locale, "Remove from group").into_owned(),
         ),
     }
-}
-
-fn member_menu_width(
-    ui: &egui::Ui,
-    locale: crate::i18n::Locale,
-    changes: &[crate::group_admin::MemberChange],
-) -> f32 {
-    let labels: Vec<String> = changes
-        .iter()
-        .map(|change| member_menu_item(locale, *change).1)
-        .collect();
-    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    widgets::menu_width(ui, &labels, true)
 }
 
 /// The group's permissions, for its admins: what members may do, as
@@ -2116,7 +2103,7 @@ fn permission_row(
             let mut on = value.unwrap_or(false);
             let response = ui
                 .add_enabled_ui(enabled && value.is_some(), |ui| {
-                    widgets::switch(ui, &palette, &mut on).tab_stop(Stop::InfoControl(stop))
+                    widgets::switch(ui, &mut on).tab_stop(Stop::InfoControl(stop))
                 })
                 .inner;
             theme::reveal_focus(&response);
@@ -2200,22 +2187,16 @@ fn group_photo(
         .data_mut(|data| data.insert_temp(group_photo_id(), response.rect));
     let change = crate::i18n::gettext(app.locale, "Change photo");
     let remove = crate::i18n::gettext(app.locale, "Remove photo");
-    let width = widgets::menu_width(ui, &[change.as_ref(), remove.as_ref()], true);
     let mut chosen = None;
-    egui::Popup::menu(&response)
-        .width(width)
-        .frame(widgets::menu_frame(&palette))
-        .show(|ui| {
-            if widgets::menu_item(ui, &palette, Some(Icon::Image), &change) {
-                chosen = Some(Action::PickGroupPicture(id.to_owned()));
-                ui.close();
-            }
-            // Only a photo that is there can be removed.
-            if picture.is_some() && widgets::menu_item(ui, &palette, Some(Icon::Trash), &remove) {
-                chosen = Some(Action::RemoveGroupPicture(id.to_owned()));
-                ui.close();
-            }
-        });
+    fastframe_ui::Menu::new().show(&response, |ui| {
+        if super::menu::item(ui, Some(Icon::Image), &change) {
+            chosen = Some(Action::PickGroupPicture(id.to_owned()));
+        }
+        // Only a photo that is there can be removed.
+        if picture.is_some() && super::menu::item(ui, Some(Icon::Trash), &remove) {
+            chosen = Some(Action::RemoveGroupPicture(id.to_owned()));
+        }
+    });
     chosen
 }
 

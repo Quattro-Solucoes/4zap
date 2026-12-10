@@ -136,7 +136,7 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: Option<&str>) {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            widgets::switch(ui, &palette, &mut app.poll_draft.multiple);
+            widgets::switch(ui, &mut app.poll_draft.multiple);
             theme::text(
                 ui,
                 label("Allow multiple answers", "Permitir várias respostas"),
@@ -148,22 +148,7 @@ pub fn create(app: &mut App, ui: &mut egui::Ui, chat: Option<&str>) {
     ui.add_space(8.0);
     let valid = app.poll_draft.validated();
     if let Err(error) = valid.as_ref() {
-        let portuguese = match *error {
-            "Enter a question of up to 255 characters." => {
-                "Digite uma pergunta de até 255 caracteres."
-            }
-            "Add 2–12 answers, each with 1–100 characters." => {
-                "Adicione de 2 a 12 respostas, com 1 a 100 caracteres cada."
-            }
-            "Each answer must be different." => "Cada resposta deve ser diferente.",
-            _ => *error,
-        };
-        theme::text(
-            ui,
-            label(error, portuguese),
-            theme::regular(12.0),
-            palette.dim,
-        );
+        theme::text(ui, error.said(locale), theme::regular(12.0), palette.dim);
     }
     ui.horizontal(|ui| {
         if theme::soft_button(

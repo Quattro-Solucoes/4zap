@@ -8,6 +8,7 @@ pub mod call;
 pub mod calls;
 mod chat_export;
 pub mod chats;
+pub mod communities;
 pub mod conversation;
 pub mod dialogs;
 pub(crate) mod focus;
@@ -22,6 +23,8 @@ pub mod list_nav;
 pub mod locations;
 pub mod lock;
 pub mod login;
+pub mod look;
+pub mod menu;
 pub mod message_info;
 pub mod new_group;
 pub(crate) mod overlay;
@@ -32,6 +35,8 @@ pub mod rail;
 pub(crate) mod schedule;
 pub mod settings;
 pub mod update;
+pub mod updates;
+mod viewfinder;
 mod voice_bar;
 pub mod widgets;
 
@@ -43,8 +48,6 @@ use crate::model::{Action, Page, SidebarDisplayMode, ToastKind};
 use crate::theme::{self, Icon};
 
 pub fn show(app: &mut App, ui: &mut egui::Ui) {
-    crate::i18n::set_ui_locale(ui.ctx(), app.locale);
-    app.backend.set_locale(app.locale);
     let ctx = ui.ctx().clone();
     let ctx = &ctx;
     track_keyboard_focus(ctx);
@@ -73,6 +76,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
         && app.recording.is_none()
         && app.image_preview.is_none()
         && app.picture_edit.is_none()
+        && app.camera.is_none()
         && app.sticker_view.is_none()
         && app.emoji_start.is_none()
         && app.mention_start.is_none()
@@ -127,6 +131,7 @@ pub fn show(app: &mut App, ui: &mut egui::Ui) {
     image_preview::show_sticker(app, ctx);
     call::show(app, ctx);
     image_editor::show(app, ctx);
+    viewfinder::show(app, ctx);
     overlay::finish(ctx);
     drop_target(app, ctx);
     toasts(app, ctx);
@@ -142,6 +147,8 @@ fn list_pane_only(app: &App) -> bool {
     match app.page {
         Page::Chats => app.current_chat().is_none(),
         Page::Calls => app.current_chat().is_none() || !app.call_picked(),
+        Page::Updates => app.status_viewer.is_none() && !app.status_composing,
+        Page::Communities => app.current_chat().is_none() && app.selected_community.is_none(),
         Page::Kanban | Page::Scheduled | Page::Settings | Page::Wallpaper => false,
     }
 }
@@ -165,7 +172,8 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
     // too little room for it and the conversation, the list and the rail
     // step aside while the panel is open. The Calls tab's history needs the
     // full list pane: only the chats collapse into the rail's avatars.
-    let full_list = app.sidebar_mode() == SidebarDisplayMode::Expanded || app.page == Page::Calls;
+    let full_list = app.sidebar_mode() == SidebarDisplayMode::Expanded
+        || matches!(app.page, Page::Calls | Page::Updates | Page::Communities);
     let mut list_width = chats::compact_width(ui.ctx());
     if full_list {
         list_width += app.settings.sidebar_width;
@@ -203,6 +211,15 @@ fn main_view(app: &mut App, ui: &mut egui::Ui, list_only: bool) {
                 Page::Calls => {
                     banner(app, ui);
                     calls::show(app, ui);
+                }
+                Page::Updates => {
+                    banner(app, ui);
+                    updates::show(app, ui);
+                }
+                Page::Communities if app.current_chat().is_some() => conversation::show(app, ui),
+                Page::Communities => {
+                    banner(app, ui);
+                    communities::show(app, ui);
                 }
                 Page::Wallpaper => settings::wallpaper_show(app, ui),
             }
@@ -327,7 +344,8 @@ pub(crate) fn narrow(ctx: &egui::Context) -> bool {
 fn central_background(app: &App) -> egui::Color32 {
     // The Calls tab shows the open chat beside its history, or its own pane.
     let chats = app.page == Page::Chats;
-    let conversation = app.current_chat().is_some() && (chats || app.page == Page::Calls);
+    let conversation = app.current_chat().is_some()
+        && matches!(app.page, Page::Chats | Page::Calls | Page::Communities);
     if (conversation || chats) && app.palette.vibrant() {
         // The conversation paints its own translucent background.
         egui::Color32::TRANSPARENT
@@ -590,8 +608,8 @@ fn banner(app: &mut App, ui: &mut egui::Ui) {
             let update = update.as_ref().expect("checked above");
             (
                 Icon::Info,
-                crate::i18n::gettext(app.locale, "ZapFast {version} is available")
-                    .replace("{version}", &update.version),
+                crate::i18n::gettext(app.locale, "ZapFast {} is available")
+                    .replace("{}", &update.version),
                 palette.accent,
                 false,
                 Some(update.url.clone()),
@@ -863,7 +881,8 @@ pub fn macos_title_strip(app: &App, ctx: &egui::Context) -> bool {
     {
         return false;
     }
-    let full_list = app.sidebar_mode() == SidebarDisplayMode::Expanded || app.page == Page::Calls;
+    let full_list = app.sidebar_mode() == SidebarDisplayMode::Expanded
+        || matches!(app.page, Page::Calls | Page::Updates | Page::Communities);
     // The info panel can push the rail aside, as `main_view` decides.
     let crowded = app.info_visible()
         && ctx.content_rect().width() - chats::compact_width(ctx)

@@ -45,18 +45,6 @@ pub(crate) fn runtime_error(locale: Locale, source: &str) -> String {
     translated.into_owned()
 }
 
-pub(crate) fn set_ui_locale(ctx: &egui::Context, locale: Locale) {
-    ctx.data_mut(|data| data.insert_temp(egui::Id::unique("interface-locale"), locale));
-}
-
-/// Shared widgets without an app argument use the locale of their window.
-pub(crate) fn ui_text(ui: &egui::Ui, source: &'static str) -> Cow<'static, str> {
-    let locale = ui
-        .ctx()
-        .data(|data| data.get_temp::<Locale>(egui::Id::unique("interface-locale")));
-    gettext(locale.unwrap_or_default(), source)
-}
-
 /// The interface languages ZapFast knows about.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Locale {
@@ -489,8 +477,8 @@ mod tests {
         use crate::settings::{ThemeChoice, WallpaperColor};
 
         let locale = Locale::PortugueseBrazil;
-        assert_eq!(ThemeChoice::System.label(locale), "Seguir o sistema");
-        assert_eq!(ThemeChoice::Dark.label(locale), "Escuro");
+        assert_eq!(ThemeChoice::System.said(locale), "Seguir o sistema");
+        assert_eq!(ThemeChoice::Dark.said(locale), "Escuro");
         assert_eq!(
             WallpaperColor::VeryLightGrey.label(locale),
             "Cinza muito claro"

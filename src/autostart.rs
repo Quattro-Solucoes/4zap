@@ -102,6 +102,7 @@ pub fn switch(state: State) -> Option<bool> {
         State::Unsupported => None,
         State::Off => Some(false),
         State::On(_) | State::NeedsApproval(_) => Some(true),
+        _ => None,
     }
 }
 

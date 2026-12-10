@@ -710,7 +710,7 @@ fn recurrence(ui: &mut Ui, palette: &Palette, locale: Locale, repeat: &mut Optio
         ui,
         |ui| ui.label(label.as_ref()),
         |ui| {
-            let response = widgets::switch(ui, palette, &mut enabled);
+            let response = widgets::switch(ui, &mut enabled);
             theme::reveal_focus(&response);
             theme::focus_outline(ui, response.id, response.rect, response.rect.height() / 2.0);
             response.widget_info(|| {
@@ -846,6 +846,7 @@ pub(super) fn recipient_dialog(app: &mut App, ui: &mut Ui, selected: &[ChatId]) 
     );
     let search = widgets::search_field(
         ui,
+        locale,
         &palette,
         super::dialogs::schedule_recipient_search_id(),
         &mut app.schedule_draft.search,
@@ -1577,7 +1578,9 @@ mod tests {
         });
         let ctx = Context::default();
         ctx.set_zoom_factor(1.5);
-        let shapes = frame_at(&ctx, vec2(400.0, 300.0), Vec::new(), &mut |ui| {
+        // The page scrolls the history vertically. Leave enough height to
+        // inspect the entire record while constraining its width at 150%.
+        let shapes = frame_at(&ctx, vec2(400.0, 420.0), Vec::new(), &mut |ui| {
             ui.set_width(180.0);
             records(&mut app, ui);
             assert!(ui.min_rect().width() <= 181.0);

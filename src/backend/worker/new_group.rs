@@ -22,6 +22,7 @@ impl Worker {
         let events = self.events.clone();
         let waker = self.waker.clone();
         let locale = self.locale;
+
         tokio::task::spawn_blocking(move || {
             let Some(path) = rfd::FileDialog::new()
                 .set_title(crate::i18n::gettext(locale, "Choose a group photo"))
@@ -452,7 +453,7 @@ mod tests {
             CreateFailure::NotAccepted
         );
         assert_eq!(
-            create_failure(&GroupError::Internal(anyhow::anyhow!("store"))),
+            create_failure(&GroupError::Internal("store".into())),
             CreateFailure::Failed
         );
     }

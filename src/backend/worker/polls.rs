@@ -38,7 +38,7 @@ impl Worker {
                 let Ok(message) = wa::Message::decode_from_slice(&raw) else {
                     continue;
                 };
-                let base = message.get_base_message();
+                let base = message.base_message();
                 if definition(base).is_none() {
                     continue;
                 }
@@ -83,7 +83,7 @@ impl Worker {
 }
 
 fn secret(message: &wa::Message) -> Option<&[u8]> {
-    let base = message.get_base_message();
+    let base = message.base_message();
     message
         .message_context_info
         .as_option()
@@ -326,9 +326,7 @@ impl Worker {
         let Content::Poll { options, state, .. } = &mut row.content else {
             return;
         };
-        let definition = raw
-            .as_ref()
-            .and_then(|raw| definition(raw.get_base_message()));
+        let definition = raw.as_ref().and_then(|raw| definition(raw.base_message()));
         if let Some(poll) = definition {
             state.selectable = poll.selectable_options_count.unwrap_or(0) as usize;
             state.hide_voter_names = poll.hide_participant_name.unwrap_or(false);
@@ -405,7 +403,10 @@ impl Worker {
             .sort_by(|a, b| b.timestamp.cmp(&a.timestamp).then_with(|| a.id.cmp(&b.id)));
     }
 
-    pub(super) fn poll_destination_error(&self, chat: &str) -> Option<&'static str> {
+    pub(super) fn poll_destination_error(
+        &self,
+        chat: &str,
+    ) -> Option<std::borrow::Cow<'static, str>> {
         if ChatKind::from_id(chat) == ChatKind::Broadcast
             || self
                 .archive
@@ -414,9 +415,15 @@ impl Worker {
                 .flatten()
                 .is_some_and(|chat| chat.read_only)
         {
-            Some("Polls cannot be sent to this chat.")
+            Some(crate::i18n::gettext(
+                self.locale,
+                "Polls cannot be sent to this chat.",
+            ))
         } else if self.ephemeral_expiration(chat).is_some() {
-            Some("Poll creation in disappearing-message chats is not supported yet.")
+            Some(crate::i18n::gettext(
+                self.locale,
+                "Poll creation in disappearing-message chats is not supported yet.",
+            ))
         } else {
             None
         }
@@ -427,22 +434,25 @@ impl Worker {
             if schedule.is_none() {
                 self.emit(Event::PollCreated {
                     chat,
-                    error: Some("Not connected to WhatsApp".into()),
+                    error: Some(
+                        crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
+                    ),
                 });
             }
             return;
         }
         let draft = draft.validated();
-        if let Some(error) = self
+        let error = self
             .poll_destination_error(&chat)
-            .or_else(|| draft.as_ref().err().copied())
-        {
+            .map(std::borrow::Cow::into_owned)
+            .or_else(|| draft.as_ref().err().map(ToString::to_string));
+        if let Some(error) = error {
             if let Some(id) = schedule {
                 self.fail_pending_schedule(id);
             } else {
                 self.emit(Event::PollCreated {
                     chat,
-                    error: Some(error.into()),
+                    error: Some(error),
                 });
             }
             return;
@@ -451,7 +461,9 @@ impl Worker {
             if schedule.is_none() {
                 self.emit(Event::PollCreated {
                     chat,
-                    error: Some("Not connected to WhatsApp".into()),
+                    error: Some(
+                        crate::i18n::gettext(self.locale, "Not connected to WhatsApp").into_owned(),
+                    ),
                 });
             }
             return;
@@ -467,6 +479,7 @@ impl Worker {
         };
         let draft = draft.unwrap();
         let commands = self.commands.clone();
+        let locale = self.locale;
         tokio::spawn(async move {
             let result = async {
                 let recipients = if jid.is_group() {
@@ -474,7 +487,10 @@ impl Worker {
                         .groups()
                         .routing_info(&jid)
                         .await
-                        .map_err(|_| "Could not load the group recipients")?
+                        .map_err(|_| {
+                            crate::i18n::gettext(locale, "Could not load the group recipients")
+                                .into_owned()
+                        })?
                         .participants
                         .iter()
                         .map(Jid::to_non_ad_string)
@@ -484,7 +500,9 @@ impl Worker {
                 };
                 let creator = client
                     .pn()
-                    .ok_or("Not connected to WhatsApp")?
+                    .ok_or_else(|| {
+                        crate::i18n::gettext(locale, "Not connected to WhatsApp").into_owned()
+                    })?
                     .to_non_ad_string();
                 let created = client
                     .polls()
@@ -495,7 +513,10 @@ impl Worker {
                         draft.selectable() as u32,
                     )
                     .await
-                    .map_err(|_| "Could not send the poll. Please try again.")?;
+                    .map_err(|_| {
+                        crate::i18n::gettext(locale, "Could not send the poll. Please try again.")
+                            .into_owned()
+                    })?;
                 Ok(super::super::CreatedPoll {
                     id: created.send_result().message_id.to_string(),
                     secret: created.secret().as_bytes().to_vec(),
@@ -503,8 +524,7 @@ impl Worker {
                     recipients,
                 })
             }
-            .await
-            .map_err(str::to_owned);
+            .await;
             let _ = commands.send(Command::PollCreated {
                 chat,
                 draft,
@@ -543,7 +563,13 @@ impl Worker {
             report(
                 self,
                 chat,
-                Some("The account changed while the poll was being sent.".into()),
+                Some(
+                    crate::i18n::gettext(
+                        self.locale,
+                        "The account changed while the poll was being sent.",
+                    )
+                    .into_owned(),
+                ),
             );
             return;
         }
@@ -582,7 +608,13 @@ impl Worker {
             report(
                 self,
                 chat,
-                Some("The poll was sent, but its voting key could not be saved.".into()),
+                Some(
+                    crate::i18n::gettext(
+                        self.locale,
+                        "The poll was sent, but its voting key could not be saved.",
+                    )
+                    .into_owned(),
+                ),
             );
             return;
         }
@@ -632,12 +664,19 @@ impl Worker {
             self.emit(Event::PollVoted {
                 chat,
                 message: id,
-                error: Some("This poll is not ready for voting. Reconnect and try again.".into()),
+                error: Some(
+                    crate::i18n::gettext(
+                        self.locale,
+                        "This poll is not ready for voting. Reconnect and try again.",
+                    )
+                    .into_owned(),
+                ),
             });
             return;
         };
         self.poll_sending.insert(request);
         let commands = self.commands.clone();
+        let locale = self.locale;
         tokio::spawn(async move {
             let at = jiff::Timestamp::now().as_millisecond();
             let result = client
@@ -645,7 +684,10 @@ impl Worker {
                 .vote_raw(jid, &id, &creator, &secret, &names)
                 .await
                 .map(|sent| sent.message_id.into_string())
-                .map_err(|_| "Could not send your vote. Please try again.".into());
+                .map_err(|_| {
+                    crate::i18n::gettext(locale, "Could not send your vote. Please try again.")
+                        .into_owned()
+                });
             let _ = commands.send(Command::PollVoted {
                 chat,
                 message: id,
@@ -699,7 +741,13 @@ impl Worker {
                         self.emit_message(&chat, &id);
                         None
                     }
-                    Err(_) => Some("Your vote was sent, but could not be saved locally.".into()),
+                    Err(_) => Some(
+                        crate::i18n::gettext(
+                            self.locale,
+                            "Your vote was sent, but could not be saved locally.",
+                        )
+                        .into_owned(),
+                    ),
                 }
             }
             Err(error) => Some(error),
@@ -1345,7 +1393,7 @@ mod tests {
             poll
         });
         // The secret lives on the outer wrapper, as with ephemeral polls.
-        // get_base_message unwraps ephemeral_message, so definition(base)
+        // base_message unwraps ephemeral_message, so definition(base)
         // resolves; a V4 wrapper would not be unwrapped here.
         let mut wrapper = wa::message::FutureProofMessage::default();
         wrapper.message = MessageField::some(inner);

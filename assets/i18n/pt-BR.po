@@ -3565,8 +3565,8 @@ msgstr "Carregando histórico de conversas…"
 
 #: src/ui/mod.rs:579
 #, rust-format
-msgid "ZapFast {version} is available"
-msgstr "O ZapFast {version} está disponível"
+msgid "ZapFast {} is available"
+msgstr "O ZapFast {} está disponível"
 
 #: src/ui/mod.rs:596
 #, rust-format
@@ -4281,7 +4281,7 @@ msgid "The folder is unavailable"
 msgstr "A pasta está indisponível"
 
 #: src/app.rs:8436
-msgid "This link type cannot be opened from 4zap"
+msgid "This link type cannot be opened from ZapFast"
 msgstr "Este tipo de link não pode ser aberto no 4zap"
 
 #: src/app.rs:8454
@@ -4305,7 +4305,7 @@ msgid "For safety, open this file yourself from its folder"
 msgstr "Por segurança, abra este arquivo diretamente na pasta onde ele está"
 
 #: src/app.rs:11013
-msgid "Allow 4zap in System Settings, under Login Items."
+msgid "Allow ZapFast in System Settings, under Login Items."
 msgstr "Permita o 4zap nos Ajustes do Sistema, em Itens de Início."
 
 #: src/app.rs:11022
@@ -4441,7 +4441,7 @@ msgid "Not sent"
 msgstr "Não enviada"
 
 #: src/ui/conversation.rs:6974 src/ui/conversation.rs:7167
-msgid "This message could not be sent, and 4zap will not retry it. Send it again yourself."
+msgid "This message could not be sent, and ZapFast will not retry it. Send it again yourself."
 msgstr "Não foi possível enviar esta mensagem. Reenvie a mensagem manualmente."
 
 #: src/ui/conversation.rs:9495
@@ -4561,8 +4561,8 @@ msgid "Saved {saved} album attachments"
 msgstr "{saved} anexos do álbum foram salvos"
 
 #: src/backend/worker.rs:8302
-msgid "Saved {saved} album attachments; {} could not be saved: {}"
-msgstr "{saved} anexos do álbum salvos. Falha ao salvar {}: {}"
+msgid "{saved} saved; {failed} could not be saved: {names}"
+msgstr "{saved} anexos do álbum salvos. Falha ao salvar {failed}: {names}"
 
 #: src/backend/worker.rs:8400
 msgid "Could not make the sticker: {error}"
@@ -4649,7 +4649,7 @@ msgid "Connect to WhatsApp to change the group's photo."
 msgstr "Conecte-se ao WhatsApp para alterar a foto do grupo."
 
 #: src/backend/worker.rs:10224
-msgid "This conversation is read-only in 4zap"
+msgid "This conversation is read-only in ZapFast"
 msgstr "Esta conversa é somente leitura no 4zap"
 
 #: src/backend/worker.rs:10271
@@ -4833,14 +4833,14 @@ msgid "{name} is typing…"
 msgstr "{name} está digitando…"
 
 #: src/ui/chats.rs:2339
-msgid "{title}, unread"
-msgstr "{title}, não lida"
+msgid "unread"
+msgstr "não lida"
 
 #: src/ui/chats.rs:2341
-msgid "{title}, {count} unread message, mentioned you"
-msgid_plural "{title}, {count} unread messages, mentioned you"
-msgstr[0] "{title}, {count} mensagem não lida, mencionou você"
-msgstr[1] "{title}, {count} mensagens não lidas, mencionaram você"
+msgid "{} unread message, mentioned you"
+msgid_plural "{} unread messages, mentioned you"
+msgstr[0] "{} mensagem não lida, mencionou você"
+msgstr[1] "{} mensagens não lidas, mencionaram você"
 
 #: src/ui/chats.rs:2343
 msgid "{title}, {count} unread message"
@@ -4869,12 +4869,12 @@ msgid "Stop editing (Esc)"
 msgstr "Parar edição (Esc)"
 
 #: src/ui/conversation.rs:2587
-msgid "Replying to {name}"
-msgstr "Respondendo a {name}"
+msgid "Replying to {who}"
+msgstr "Respondendo a {who}"
 
 #: src/ui/conversation.rs:5680
-msgid "Playback speed {speed}"
-msgstr "Velocidade de reprodução {speed}"
+msgid "Playback speed {label}"
+msgstr "Velocidade de reprodução {label}"
 
 #: src/ui/conversation.rs:12146
 msgid "Discard"
@@ -4885,12 +4885,12 @@ msgid "Muted"
 msgstr "Silenciada"
 
 #: src/ui/info.rs:553
-msgid "Muted until {time}"
-msgstr "Silenciada até {time}"
+msgid "Muted until {}"
+msgstr "Silenciada até {}"
 
 #: src/ui/info.rs:941
-msgid "Members ({count})"
-msgstr "Membros ({count})"
+msgid "Members ({})"
+msgstr "Membros ({})"
 
 #: src/settings.rs:51
 msgid "Dark"

@@ -548,6 +548,7 @@ fn new_chat(app: &mut App, ui: &mut egui::Ui) {
         && ui.input_mut(|input| super::keys::take_plain(input, egui::Key::Enter));
     let search = super::widgets::search_field(
         ui,
+        app.locale,
         &palette,
         field,
         &mut app.new_chat_search,
@@ -729,10 +730,11 @@ fn forward(app: &mut App, ui: &mut egui::Ui, messages: &[String]) {
     let width = ui.available_width();
     let search = super::widgets::search_field(
         ui,
+        app.locale,
         &palette,
         egui::Id::unique("forward-search"),
         &mut app.forward_search,
-        "Search chats",
+        crate::i18n::gettext(app.locale, "Search chats").as_ref(),
         width,
     );
     if ui.memory(|memory| memory.focused().is_none()) {
@@ -1067,6 +1069,7 @@ fn shortcut_row(
 
 fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
     let palette = app.palette;
+    let locale = app.locale;
     title(
         ui,
         app,
@@ -1109,7 +1112,13 @@ fn shortcuts(app: &mut App, ui: &mut egui::Ui) {
                             ui.set_width(column);
                             ui.spacing_mut().item_spacing = vec2(18.0, 8.0);
                             for (keys, what) in rows {
-                                shortcut_row(ui, &palette, keys_width, keys, what);
+                                shortcut_row(
+                                    ui,
+                                    &palette,
+                                    keys_width,
+                                    keys,
+                                    &super::keys::does(locale, what),
+                                );
                             }
                         },
                     );
@@ -1253,7 +1262,7 @@ fn join_group(app: &mut App, ui: &mut egui::Ui) {
         InviteState::Loading => {
             title(ui, app, &crate::i18n::gettext(app.locale, "Group invite"));
             ui.horizontal(|ui| {
-                crate::motion::egui_spinner(ui);
+                theme::spinner(ui, 16.0, palette.accent);
                 ui.label(
                     egui::RichText::new(crate::i18n::gettext(app.locale, "Looking up the group…"))
                         .color(palette.secondary),
@@ -1482,7 +1491,7 @@ fn sticker_maker(app: &mut App, ui: &mut egui::Ui) {
     }
     if draft.transparent {
         ui.horizontal(|ui| {
-            super::widgets::switch(ui, &palette, &mut draft.keep_transparent);
+            super::widgets::switch(ui, &mut draft.keep_transparent);
             theme::text(
                 ui,
                 crate::i18n::gettext(locale, "Keep the transparent background"),

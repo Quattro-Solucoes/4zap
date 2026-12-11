@@ -1071,8 +1071,10 @@ change its title or choose a destination from the **Column** list.
 
 In the card editor, the **Description** field offers the same formatting
 toolbar as scheduled messages. Open **Preview** to see the formatted text.
-Give a card any number of named colour labels, an optional date and time, and a checklist
-whose items you can add, tick off, or remove. Completed items are crossed
+New cards start with the current local date and time. You can change both or
+select **Clear date and time** to leave them blank.
+Give a card any number of named colour labels and a checklist whose items
+you can add, tick off, or remove. Completed items are crossed
 out. The board shows the label,
 date, and checklist progress on the card. **Add label** adds another label
 with its own name and colour. Choose a preset, open the colour picker next

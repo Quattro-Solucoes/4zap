@@ -10251,8 +10251,14 @@ impl App {
                 }
                 self.backend.send(Command::SetFavorite(chat, favorite));
             }
-            Action::ShowDialog(dialog) => {
-                if matches!(dialog, Dialog::Kanban(_)) {
+            Action::ShowDialog(mut dialog) => {
+                if let Dialog::Kanban(editor) = &mut dialog {
+                    if matches!(editor.target, crate::kanban::Target::NewCard(_)) {
+                        let now = jiff::ZonedDateTime::now();
+                        editor.details.date = Some(now.date());
+                        editor.details.time =
+                            jiff::civil::Time::new(now.hour(), now.minute(), 0, 0).ok();
+                    }
                     crate::ui::kanban::focus_editor(ctx);
                 }
                 self.cancel_contact_dialog_request();
@@ -15470,6 +15476,29 @@ mod tests {
             sent_forwards(&mut commands).is_empty(),
             "cancel never sends"
         );
+    }
+
+    #[test]
+    fn new_kanban_card_opens_with_the_current_local_date_and_minute() {
+        use crate::kanban::{Editor, Target};
+
+        let mut app = app();
+        let ctx = egui::Context::default();
+        let before = jiff::ZonedDateTime::now();
+        app.apply(
+            Action::ShowDialog(Dialog::Kanban(Editor::new(Target::NewCard(Some(1)), ""))),
+            &ctx,
+        );
+        let after = jiff::ZonedDateTime::now();
+        let Some(Dialog::Kanban(editor)) = app.dialog else {
+            panic!("expected the Kanban editor");
+        };
+        let date = editor.details.date.unwrap();
+        let time = editor.details.time.unwrap();
+        assert!([before, after].iter().any(|now| {
+            (date, time.hour(), time.minute()) == (now.date(), now.hour(), now.minute())
+        }));
+        assert_eq!((time.second(), time.subsec_nanosecond()), (0, 0));
     }
 
     #[test]
